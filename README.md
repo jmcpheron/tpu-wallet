@@ -12,6 +12,22 @@ The wallet is a classic half-fold: card slots on each side, and a full-length co
 | --- | --- |
 | ![The wallet opened, with staggered cards](docs/images/app-opened.jpg) | ![A horizontal slice through the print](docs/images/app-cutaway.jpg) |
 
+## An ID window
+
+The front slot on one side can be cut away to show an ID. The positions are set up for a California driver's licence or ID card, and each one can be adjusted to fit another card.
+
+| Full | Photo + name |
+| --- | --- |
+| ![A window showing nearly the whole card](docs/images/id-full.jpg) | ![Two windows: the photo, and the name beside it](docs/images/id-photo-name.jpg) |
+| **Mask** | **Cowl** |
+| ![The photo behind a mask with eye holes](docs/images/id-mask.jpg) | ![The same, with a head and two ears standing in the hair window](docs/images/id-cowl.jpg) |
+
+- **Full** shows nearly the whole card. The frame laps over its sides and bottom to keep it in.
+- **Photo + name** shows the picture and the name lines and covers the address under them. **Photo** shows the picture alone.
+- **Mask** and **Cowl** cover the photo too, except for two eye holes and the lower face. Set the eye line and eye spacing to match your own photo.
+
+The card in the preview is a made-up sample, drawn so you can see what each window shows and hides. [docs/design.md](docs/design.md#the-id-window) explains how a window in a wall that prints standing up stays printable.
+
 ## The idea
 
 A flexible wallet does not need to be printed flat and folded, or printed in parts and glued. It can be printed standing on its bottom edge, already folded, so that every wall is vertical and every compartment is simply a gap between two walls that happens to open at the top.
@@ -28,8 +44,10 @@ This is a new project. What has been checked so far:
 
 - The generator is covered by tests that build real solids and prove, for the presets and for a sweep of random parameter sets, that the result is one watertight piece, that a real card fits every slot and rests on a floor, that a folded bill has a clear path, and that nothing needs support.
 - The default wallet slices cleanly in Bambu Studio 2.9 as walls only: 400 layers at 0.2 mm, no sparse infill, no supports, and bridges only at the two places the design intends.
+- The ID windows slice without supports too. The slicer marks the flat top of each window as one layer of overhanging wall, and nothing else.
+- The ID window positions were measured from the sample image the California DMV published for the licence design issued from October 2025, not from a card in hand.
 
-What has **not** been done yet is a print of the generated file. The default dimensions come from an existing printed TPU wallet of the same layout (105 × 80 mm folded) and from general print-in-place practice, but the gaps in particular will want tuning for your printer and filament. If you print one, the results are worth an issue.
+What has **not** been done yet is a print of the generated file, with or without an ID window. The default dimensions come from an existing printed TPU wallet of the same layout (105 × 80 mm folded) and from general print-in-place practice, but the gaps in particular will want tuning for your printer and filament. If you print one, the results are worth an issue.
 
 ## Using it
 
@@ -66,6 +84,7 @@ Print it in the orientation it loads in, standing on its bottom edge, in roughly
 src/core/      The model. Pure TypeScript, no browser APIs.
   params.ts      Parameter schema: the single source for the UI, URLs, CLI and file metadata
   layout.ts      Parameters -> dimensions, plus validation
+  idwindow.ts    The ID window: outlines of what is cut from the front wall
   bifold.ts      Dimensions -> solid
   contents.ts    Where cards and cash sit, for the preview and the fit tests
   export/        STL and 3MF writers
@@ -94,7 +113,8 @@ The build uses relative paths, so `dist/` works from any URL.
 
 ## Where this could go
 
-- Other layouts built on the same core: a card sleeve, a trifold, a coin pocket, an ID window.
+- Other layouts built on the same core: a card sleeve, a trifold, a coin pocket.
+- ID window positions for other states and countries, and for the vertical licences issued to under-21s.
 - Asymmetric halves, with a different slot arrangement on each side.
 - Embossed text or a pattern on the outside.
 - Presets for other card and banknote sizes, and nozzle-aware wall thicknesses.

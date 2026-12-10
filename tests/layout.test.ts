@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BILL, CARD, DEFAULT_PARAMS, computeLayout, summarize, type BifoldParams } from '../src/core/index.ts';
+import { BILL, CARD, DEFAULT_PARAMS, ID_MIN_LAP, ID_WINDOW, computeLayout, summarize, type BifoldParams } from '../src/core/index.ts';
 
 const layoutOf = (overrides: Partial<BifoldParams> = {}) => computeLayout({ ...DEFAULT_PARAMS, ...overrides });
 
@@ -91,5 +91,79 @@ describe('validation', () => {
     expect(layoutOf({ notchDepth: 0 }).layout.notch).toBeNull();
     expect(layoutOf({ notchWidth: 2 }).layout.notch).toBeNull();
     expect(layoutOf({ pocketsPerSide: 0 }).layout.notch).toBeNull();
+  });
+});
+
+describe('ID window', () => {
+  const styles = [ID_WINDOW.full, ID_WINDOW.photoName, ID_WINDOW.photo, ID_WINDOW.mask, ID_WINDOW.cowl];
+
+  it('is off by default', () => {
+    expect(layoutOf().layout.id).toBeNull();
+  });
+
+  it('needs a card slot to sit in', () => {
+    const { layout, issues } = layoutOf({ idWindow: ID_WINDOW.full, pocketsPerSide: 0 });
+    expect(layout.id).toBeNull();
+    expect(issues.some((i) => i.level === 'warning' && i.keys.includes('idWindow'))).toBe(true);
+  });
+
+  it('covers more of the ID than a slot covers of a card', () => {
+    const { layout } = layoutOf({ idWindow: ID_WINDOW.photo, idExposure: 3 });
+    const front = layout.pockets.at(-1)!;
+    expect(front.floorZ + CARD.height - layout.id!.topZ).toBeCloseTo(3, 9);
+    expect(layout.id!.topZ).toBeGreaterThan(front.topZ);
+  });
+
+  it('rejects an ID slot taller than the liner', () => {
+    const { issues } = layoutOf({ idWindow: ID_WINDOW.photo, idExposure: 1, height: 68, linerDrop: 16, pocketsPerSide: 1, cardExposure: 20 });
+    expect(issues.some((i) => i.level === 'error' && i.keys.includes('idExposure'))).toBe(true);
+  });
+
+  it('mirrors the card between the two sides, so the photo is always on the left as you read it', () => {
+    const right = layoutOf({ idWindow: ID_WINDOW.photo, idSide: 1 }).layout;
+    const left = layoutOf({ idWindow: ID_WINDOW.photo, idSide: 0 }).layout;
+    expect(right.id!.side).toBe('upper');
+    expect(left.id!.side).toBe('lower');
+    const [from, to] = right.cardSpan;
+    const mid = (from + to) / 2;
+    // On the right-hand half the card's left edge is toward the fold.
+    expect(right.id!.toHalf(0, 0)[0]).toBeCloseTo(mid - CARD.length / 2, 9);
+    expect(left.id!.toHalf(0, 0)[0]).toBeCloseTo(mid + CARD.length / 2, 9);
+    expect(right.id!.toHalf(10, 5)[1]).toBeCloseTo(right.pockets.at(-1)!.floorZ + 5, 9);
+  });
+
+  it.each(styles)('style %i never cuts closer to the edge of the card than the minimum lap', (idWindow) => {
+    for (const idBridge of [4, 12, 60]) {
+      const { layout } = layoutOf({ idWindow, idBridge, idFrame: 2.5 });
+      const id = layout.id!;
+      expect(id.cardCuts.length).toBeGreaterThan(0);
+      for (const [x, z] of id.cardCuts.flat()) {
+        expect(x).toBeGreaterThanOrEqual(ID_MIN_LAP - 1e-9);
+        expect(x).toBeLessThanOrEqual(CARD.length - ID_MIN_LAP + 1e-9);
+        expect(z).toBeGreaterThanOrEqual(ID_MIN_LAP - 1e-9);
+      }
+    }
+  });
+
+  it('splits the name window into panes no wider than the bridge allows', () => {
+    const count = (idBridge: number) => layoutOf({ idWindow: ID_WINDOW.photoName, idBridge }).layout.id!.cardCuts.length - 1;
+    expect(count(40)).toBe(1);
+    expect(count(12)).toBe(2);
+    expect(count(4)).toBeGreaterThan(2);
+  });
+
+  it('moves the mask with the eyes', () => {
+    const at = (overrides: Partial<BifoldParams>) => layoutOf({ idWindow: ID_WINDOW.mask, ...overrides }).layout.id!.face.eyes;
+    const base = at({});
+    expect(base[1][0] - base[0][0]).toBeCloseTo(DEFAULT_PARAMS.idEyeSpacing, 9);
+    expect(base[0][1]).toBeCloseTo(DEFAULT_PARAMS.idEyeHeight, 9);
+    expect(at({ idEyeShift: 2.5 })[0][0] - base[0][0]).toBeCloseTo(2, 9);
+    expect(at({ idEyeHeight: 31.2 })[0][1] - base[0][1]).toBeCloseTo(2, 9);
+  });
+
+  it('falls back to a plain photo window, with a warning, when the photo is too small for a mask', () => {
+    const { layout, issues } = layoutOf({ idWindow: ID_WINDOW.mask, idPhotoWidth: 10, idPhotoHeight: 16 });
+    expect(issues.some((i) => i.level === 'warning' && /mask/.test(i.message))).toBe(true);
+    expect(layout.id!.cardCuts.length).toBe(1);
   });
 });

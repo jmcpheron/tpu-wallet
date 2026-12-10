@@ -33,6 +33,23 @@ export interface BifoldParams {
   notchWidth: number;
   notchDepth: number;
 
+  // ID window: the front slot on one side, cut away to show an ID card
+  idWindow: number;
+  idSide: number;
+  idExposure: number;
+  idFrame: number;
+  idBridge: number;
+  idEyeHeight: number;
+  idEyeSpacing: number;
+  idEyeShift: number;
+  idPhotoLeft: number;
+  idPhotoBottom: number;
+  idPhotoWidth: number;
+  idPhotoHeight: number;
+  idNameBottom: number;
+  idNameHeight: number;
+  idNameWidth: number;
+
   // Fold
   closeGap: number;
   printAngle: number;
@@ -56,11 +73,23 @@ export interface ParamDef {
   default: number;
   help: string;
   integer?: boolean;
+  /** Names for the values of a whole-number choice, in order from `min`. */
+  options?: readonly string[];
   /** Hidden behind the "fine tuning" disclosure in the UI. */
   advanced?: boolean;
+  /** When given, the UI only offers this parameter while it has an effect. */
+  showIf?: (params: BifoldParams) => boolean;
 }
 
-export const PARAM_GROUPS = ['Size', 'Cards', 'Cash', 'Fold', 'Walls', 'Edges'] as const;
+export const PARAM_GROUPS = ['Size', 'Cards', 'ID window', 'Cash', 'Fold', 'Walls', 'Edges'] as const;
+
+/** Values of `idWindow`. */
+export const ID_WINDOW = { off: 0, full: 1, photoName: 2, photo: 3, mask: 4, cowl: 5 } as const;
+
+const idOn = (p: BifoldParams) => p.idWindow !== ID_WINDOW.off;
+const idPhoto = (p: BifoldParams) => p.idWindow >= ID_WINDOW.photoName;
+const idMasked = (p: BifoldParams) => p.idWindow >= ID_WINDOW.mask;
+const idNamed = (p: BifoldParams) => p.idWindow === ID_WINDOW.photoName;
 
 export const PARAM_DEFS: readonly ParamDef[] = [
   // --- Size -----------------------------------------------------------------
@@ -110,6 +139,87 @@ export const PARAM_DEFS: readonly ParamDef[] = [
     key: 'cardClearance', label: 'Card side clearance', group: 'Cards', unit: 'mm',
     min: 0.4, max: 4, step: 0.1, default: 1.4, advanced: true,
     help: 'Total side-to-side play around a card in its slot.',
+  },
+
+  // --- ID window ------------------------------------------------------------
+  // The position defaults are measured from the California DMV's published
+  // sample of the licence design issued from October 2025. Positions are from
+  // the left and bottom edges of the card, held the right way up.
+  {
+    key: 'idWindow', label: 'Window', group: 'ID window', unit: '',
+    min: 0, max: 5, step: 1, default: 0, integer: true,
+    options: ['Off', 'Full', 'Photo + name', 'Photo', 'Mask', 'Cowl'],
+    help: 'Cuts a window in the front slot on one side. Full shows nearly the whole card. Photo + name hides the address. Photo shows the picture alone. Mask and Cowl cover the photo except for the eyes and the lower face.',
+  },
+  {
+    key: 'idSide', label: 'Side', group: 'ID window', unit: '',
+    min: 0, max: 1, step: 1, default: 1, integer: true, options: ['Left', 'Right'], showIf: idOn,
+    help: 'Which half carries the ID, as you look into the open wallet.',
+  },
+  {
+    key: 'idExposure', label: 'ID reveal', group: 'ID window', unit: 'mm',
+    min: 1, max: 20, step: 0.5, default: 3, showIf: idOn,
+    help: 'How much of the ID sticks out above its slot. Less than the other cards, so the wall covers what the window does not show.',
+  },
+  {
+    key: 'idFrame', label: 'Frame width', group: 'ID window', unit: 'mm',
+    min: 2.5, max: 12, step: 0.5, default: 4, showIf: (p) => p.idWindow === ID_WINDOW.full,
+    help: 'How far the frame of the full window laps over the edges of the card. This lap is what keeps the card in.',
+  },
+  {
+    key: 'idBridge', label: 'Longest bridge', group: 'ID window', unit: 'mm',
+    min: 4, max: 60, step: 1, default: 12, showIf: idOn,
+    help: 'The widest flat span the printer is asked to bridge across the top of a window. Anything wider gets 45° corners, bars, or an open top instead, so it still prints without supports. Raise it only if your printer bridges TPU well.',
+  },
+  {
+    key: 'idEyeHeight', label: 'Eye line', group: 'ID window', unit: 'mm',
+    min: 15, max: 45, step: 0.2, default: 29.2, showIf: idMasked,
+    help: 'Height of the eyes in your photo, measured up from the bottom edge of the card.',
+  },
+  {
+    key: 'idEyeSpacing', label: 'Eye spacing', group: 'ID window', unit: 'mm',
+    min: 4, max: 12, step: 0.2, default: 7.2, showIf: idMasked,
+    help: 'Distance between the centres of the eyes in your photo.',
+  },
+  {
+    key: 'idEyeShift', label: 'Eyes left or right', group: 'ID window', unit: 'mm',
+    min: -5, max: 5, step: 0.1, default: 0.5, showIf: idMasked,
+    help: 'Moves the mask sideways, for a face that is not centred in the photo. Positive is toward the right.',
+  },
+  {
+    key: 'idPhotoLeft', label: 'Photo left edge', group: 'ID window', unit: 'mm',
+    min: 2, max: 30, step: 0.1, default: 5.5, advanced: true, showIf: idPhoto,
+    help: 'Left edge of the photo, from the left edge of the card.',
+  },
+  {
+    key: 'idPhotoBottom', label: 'Photo bottom edge', group: 'ID window', unit: 'mm',
+    min: 2, max: 30, step: 0.1, default: 10.6, advanced: true, showIf: idPhoto,
+    help: 'Bottom edge of the photo, from the bottom edge of the card.',
+  },
+  {
+    key: 'idPhotoWidth', label: 'Photo width', group: 'ID window', unit: 'mm',
+    min: 10, max: 40, step: 0.1, default: 25.6, advanced: true, showIf: idPhoto,
+    help: 'Width of the photo on the card.',
+  },
+  {
+    key: 'idPhotoHeight', label: 'Photo height', group: 'ID window', unit: 'mm',
+    min: 10, max: 45, step: 0.1, default: 33.9, advanced: true, showIf: idPhoto,
+    help: 'Height of the photo on the card.',
+  },
+  {
+    key: 'idNameBottom', label: 'Name bottom edge', group: 'ID window', unit: 'mm',
+    min: 5, max: 48, step: 0.1, default: 30.4, advanced: true, showIf: idNamed,
+    help: 'Bottom of the name lines, from the bottom edge of the card. The address starts just below, so this edge decides what stays hidden.',
+  },
+  {
+    key: 'idNameHeight', label: 'Name height', group: 'ID window', unit: 'mm',
+    min: 2, max: 15, step: 0.1, default: 5.3, advanced: true, showIf: idNamed,
+    help: 'Height of the name lines.',
+  },
+  {
+    key: 'idNameWidth', label: 'Name width', group: 'ID window', unit: 'mm',
+    min: 8, max: 50, step: 0.5, default: 28, advanced: true, showIf: idNamed,
+    help: 'Width of the name window, starting just right of the photo.',
   },
 
   // --- Cash -----------------------------------------------------------------

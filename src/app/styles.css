@@ -484,24 +484,32 @@ input[type='range']:active::-webkit-slider-thumb {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
+  gap: 1px;
   margin-top: 6px;
   border: 1px solid var(--rule-strong);
   border-radius: 6px;
   overflow: hidden;
-  background: var(--field);
+  /* Shows through the gaps as the dividing lines. */
+  background: var(--rule-strong);
+}
+
+.field-choice.wrap {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .field-choice button {
   padding: 5px 0;
   border: 0;
-  border-left: 1px solid var(--rule-strong);
-  background: none;
+  background: var(--field);
   font-family: var(--mono);
   font-size: 13px;
 }
 
-.field-choice button:first-child {
-  border-left: 0;
+.field-choice.named button {
+  padding: 6px 2px;
+  font-family: var(--sans);
+  font-size: 12.5px;
 }
 
 .field-choice button[aria-checked='true'] {

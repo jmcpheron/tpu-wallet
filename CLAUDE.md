@@ -12,12 +12,12 @@ Parametric print-in-place wallets for flexible filament, with a browser configur
 
 ## Layout
 
-- `src/core/` is the model: pure TypeScript, no DOM, runs in a worker and in node. `params.ts` is the schema, `layout.ts` turns parameters into dimensions and validation issues, `bifold.ts` builds the solid.
+- `src/core/` is the model: pure TypeScript, no DOM, runs in a worker and in node. `params.ts` is the schema, `layout.ts` turns parameters into dimensions and validation issues, `idwindow.ts` does the same for the ID window, `bifold.ts` builds the solid.
 - `src/worker/` runs the kernel off the main thread. `src/app/` is the UI, vanilla TypeScript plus three.js.
 
 ## Things to keep true
 
 - All lengths are millimetres. The model is built in the pose it prints in: z up, standing on its bottom edge.
-- The wallet must print without supports. Anything printed over air has to be a bridge across a gap between two walls. `tests/geometry.test.ts` enforces this and that a real card fits every slot; extend those tests rather than weakening them.
+- The wallet must print without supports. Anything printed over air has to be a bridge across a gap between two walls. `tests/geometry.test.ts` enforces this and that a real card fits every slot; extend those tests rather than weakening them. A hole in a wall (an ID window) is the hard case: its top must be open, a 45° slope, or a flat no wider than `idBridge`.
 - Kernel objects (`Manifold`, `CrossSection`) hold WASM memory and must be deleted. In `bifold.ts` everything goes through the arena (`t(...)`).
 - Adding a parameter: add it to `BifoldParams` and `PARAM_DEFS` in `params.ts`, use it in `layout.ts`. The UI, URL state, CLI and 3MF metadata pick it up from the schema.

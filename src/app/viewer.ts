@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
-import { billPath, cardPlacements, type BifoldLayout, type TriMesh } from '../core/index.ts';
+import { CARD, billPath, cardPlacements, type BifoldLayout, type IdLayout, type TriMesh } from '../core/index.ts';
 
 export type ViewName = 'three-quarter' | 'top' | 'inside';
 
@@ -156,7 +156,9 @@ export class Viewer {
     for (const child of [...this.contents.children]) {
       const mesh = child as THREE.Mesh;
       mesh.geometry.dispose();
-      (mesh.material as THREE.Material).dispose();
+      const material = mesh.material as THREE.MeshStandardMaterial;
+      material.map?.dispose();
+      material.dispose();
       this.contents.remove(child);
     }
     if (layout) {
@@ -174,6 +176,7 @@ export class Viewer {
         this.contents.add(mesh);
       });
       this.contents.add(this.billMesh(layout));
+      if (layout.id) this.contents.add(this.idFaceMesh(layout, layout.id));
     }
     this.requestRender();
   }
@@ -232,6 +235,36 @@ export class Viewer {
     this.camera.updateProjectionMatrix();
     this.controls.update();
     this.requestRender();
+  }
+
+  /**
+   * A made-up ID printed on the card behind the ID window, so the preview
+   * shows what each window reveals and what it hides.
+   */
+  private idFaceMesh(layout: BifoldLayout, id: IdLayout): THREE.Mesh {
+    const upper = id.side === 'upper';
+    // Cards come in pairs, upper half then lower, from the back slot forward.
+    const card = cardPlacements(layout)[(layout.pockets.length - 1) * 2 + (upper ? 0 : 1)]!;
+    const a = card.angle;
+    // Seen from inside the wallet, the card's left-to-right runs away from the
+    // fold on the upper half and toward it on the lower.
+    const right = new THREE.Vector3(Math.cos(a), Math.sin(a), 0).multiplyScalar(upper ? 1 : -1);
+    const up = new THREE.Vector3(0, 0, 1);
+    const normal = new THREE.Vector3().crossVectors(right, up);
+
+    const texture = new THREE.CanvasTexture(drawSampleId(id));
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const material = new THREE.MeshStandardMaterial({
+      map: texture,
+      roughness: 0.5,
+      clippingPlanes: [this.cutPlane],
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(CARD.length, CARD.height), material);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.makeBasis(right, up, normal);
+    mesh.matrix.setPosition(new THREE.Vector3(...card.center).addScaledVector(normal, CARD.thickness / 2 + 0.03));
+    return mesh;
   }
 
   private billMesh(layout: BifoldLayout): THREE.Mesh {
@@ -318,4 +351,88 @@ export class Viewer {
       this.renderer.render(this.scene, this.camera);
     });
   }
+}
+
+/**
+ * Draws a generic sample ID with its photo, eyes and name where the layout
+ * says the real card has them. It copies no real document; it is only there to
+ * be looked at through the window.
+ */
+function drawSampleId(id: IdLayout): HTMLCanvasElement {
+  const scale = 12;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(CARD.length * scale);
+  canvas.height = Math.round(CARD.height * scale);
+  const g = canvas.getContext('2d')!;
+  // Work in millimetres from the card's bottom left, like the layout does.
+  g.setTransform(scale, 0, 0, -scale, 0, canvas.height);
+  const text = (value: string, x: number, z: number, size: number, colour: string, weight = 600) => {
+    g.save();
+    g.translate(x, z);
+    g.scale(1, -1);
+    g.font = `${weight} ${size}px system-ui, sans-serif`;
+    g.fillStyle = colour;
+    g.fillText(value, 0, 0);
+    g.restore();
+  };
+
+  const { photo, name, eyes } = id.face;
+  const wash = g.createLinearGradient(0, 0, CARD.length, CARD.height);
+  wash.addColorStop(0, '#f4f1e6');
+  wash.addColorStop(1, '#dde9ee');
+  g.fillStyle = wash;
+  g.fillRect(0, 0, CARD.length, CARD.height);
+
+  text('SAMPLE ID', 4.5, CARD.height - 6.6, 4.6, '#2c4f7c', 800);
+  text('PREVIEW ONLY', 44, CARD.height - 6.2, 2.6, '#6c8198', 600);
+
+  // Photo: backdrop, shoulders, hair, face, and eyes where the mask expects them.
+  const cx = (eyes[0][0] + eyes[1][0]) / 2;
+  const ez = eyes[0][1];
+  const s = Math.max(4, eyes[1][0] - eyes[0][0]);
+  g.save();
+  g.beginPath();
+  g.rect(photo.x0, photo.z0, photo.x1 - photo.x0, photo.z1 - photo.z0);
+  g.clip();
+  g.fillStyle = '#8ec3d6';
+  g.fillRect(photo.x0, photo.z0, photo.x1 - photo.x0, photo.z1 - photo.z0);
+  const blob = (x: number, z: number, rx: number, rz: number, colour: string) => {
+    g.beginPath();
+    g.ellipse(x, z, rx, rz, 0, 0, Math.PI * 2);
+    g.fillStyle = colour;
+    g.fill();
+  };
+  blob(cx, photo.z0 - s * 0.2, s * 1.9, s * 1.25, '#39506b');
+  blob(cx, ez - s * 1.05, s * 0.5, s * 0.9, '#d6a889');
+  blob(cx, ez + s * 0.25, s * 1.16, s * 1.5, '#3b2a22');
+  blob(cx, ez - s * 0.28, s * 0.95, s * 1.3, '#e3b796');
+  for (const [x, z] of eyes) {
+    blob(x, z, s * 0.2, s * 0.115, '#ffffff');
+    blob(x, z, s * 0.1, s * 0.1, '#2a1c14');
+  }
+  g.beginPath();
+  g.arc(cx, ez - s * 0.82, s * 0.42, Math.PI * 1.2, Math.PI * 1.8);
+  g.lineWidth = s * 0.07;
+  g.strokeStyle = '#a2473f';
+  g.stroke();
+  g.restore();
+
+  // Name, with the address straight underneath it as on a real licence.
+  const line = (name.z1 - name.z0) / 2;
+  text('SAMPLE', name.x0 + 0.6, name.z0 + line + 0.4, line * 0.82, '#161616', 800);
+  text('ALEX', name.x0 + 0.6, name.z0 + 0.4, line * 0.82, '#161616', 800);
+  text('123 ANY STREET', name.x0 + 0.6, name.z0 - 2.1, 1.9, '#2b2b2b', 700);
+  text('ANYTOWN, CA 00000', name.x0 + 0.6, name.z0 - 4.1, 1.9, '#2b2b2b', 700);
+  text('ID  X0000000', name.x0 + 6, name.z1 + 5.2, 3, '#b3262b', 800);
+  text('DOB  01/01/2000', name.x0 + 6, name.z1 + 1.6, 2.4, '#b3262b', 700);
+  for (let i = 0; i < 3; i++) text(['CLASS  C', 'END  NONE', 'REST  NONE'][i]!, name.x0 + 0.6, name.z0 - 7 - i * 2.2, 1.8, '#3a4a5c', 600);
+
+  // A signature under the photo.
+  g.beginPath();
+  g.moveTo(photo.x0 + 2, photo.z0 - 5);
+  for (let i = 1; i <= 24; i++) g.lineTo(photo.x0 + 2 + i * 0.9, photo.z0 - 5 + Math.sin(i * 1.3) * 1.6 * Math.cos(i * 0.4));
+  g.lineWidth = 0.3;
+  g.strokeStyle = '#222';
+  g.stroke();
+  return canvas;
 }

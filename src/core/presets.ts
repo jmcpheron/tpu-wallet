@@ -1,4 +1,4 @@
-import { DEFAULT_PARAMS, type BifoldParams } from './params.ts';
+import { DEFAULT_PARAMS, ID_WINDOW, type BifoldParams } from './params.ts';
 
 export interface Preset {
   id: string;
@@ -39,6 +39,12 @@ export const PRESETS: readonly Preset[] = [
     height: 92,
     linerDrop: 5,
     cardStagger: 14,
+  }),
+  preset('id-front', 'ID front', 'The classic, with a window on one side that shows your whole ID.', {
+    idWindow: ID_WINDOW.full,
+  }),
+  preset('incognito', 'Incognito', 'An ID window that shows the photo through a mask: eyes and smile only.', {
+    idWindow: ID_WINDOW.mask,
   }),
 ];
 

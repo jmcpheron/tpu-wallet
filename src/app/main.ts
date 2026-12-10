@@ -264,9 +264,10 @@ applyColour(startColour);
 
 // --- Panel footer -----------------------------------------------------------
 
-$<HTMLInputElement>('advanced').addEventListener('change', (event) => {
-  controls.setAdvanced((event.target as HTMLInputElement).checked);
-});
+const advanced = $<HTMLInputElement>('advanced');
+advanced.addEventListener('change', () => controls.setAdvanced(advanced.checked));
+// A reload can bring the box back already ticked, without a change event.
+controls.setAdvanced(advanced.checked);
 $('reset').addEventListener('click', () => store.replace(PRESETS[0]!.params));
 
 const repoUrl = import.meta.env.VITE_REPO_URL as string | undefined;

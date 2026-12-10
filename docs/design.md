@@ -46,6 +46,34 @@ Across that stretch the shell is free, and when the wallet opens it bows outward
 
 The radius of the fold is not a free parameter. It is set so that when the wallet is fully closed, the two inside faces sit `closeGap` apart: the liner's inner radius is the thickness of the card slot stack plus half that gap. The wallet is printed a few degrees more open than that (`printAngle`), which keeps the halves from fusing on the bed and costs nothing, because closing it the rest of the way is a tiny change in the hinge's curvature.
 
+## The ID window
+
+The front slot on one half can be turned into an ID holder. Its wall is taller than the other slot walls, so only a few millimetres of the card stand above it, and windows are cut through it.
+
+A window here is a hole in a wall that prints standing up, so its top edge is printed over air. That is the one thing the rest of the design avoids, and the windows keep it to something a printer can do. The top of every opening is one of three things:
+
+- **Open.** The full window has no top rail by default. It runs out through the top of the wall, and its two top corners lean in over the card at 45°. The card is held the way every other card is: by the gap it sits in, and by the frame lapping over its sides and bottom.
+- **A 45° slope.** Each layer reaches one layer height past the one below. The corners of the photo window, the brow of each eye hole, and the peak over the nose in the mask are all slopes.
+- **A short flat.** Whatever is left between two slopes is bridged, and it is never wider than the **Longest bridge** setting, 12 mm by default.
+
+A window too wide and too short to be closed that way is split into panes by thin bars. That is why the name window has a bar through it: the name lines are about 28 mm wide and only 5 mm tall. Raising **Longest bridge** removes the bars, and at 49 mm or more gives the full window a top rail, if your printer can be trusted with spans that long in TPU.
+
+The mask is the same rule used for effect. Its lower window rises to a point under the nose because a point is what prints, and the head and ears of the cowl are plain upward-pointing shapes standing in the hair window.
+
+The thumb notch shares this wall. Where the full notch would cut through the rail above a window, it is made shallower or left out.
+
+Positions are given in millimetres from the left and bottom edges of the card. The defaults are for the California licence and ID design issued from October 2025:
+
+| | From left | From bottom | Size |
+| --- | --- | --- | --- |
+| Photo | 5.5 | 10.6 | 25.6 × 33.9 |
+| Name lines | 32.3 | 30.4 | 28 × 5.3 |
+| Eyes, in the DMV's sample | centred 0.5 right of the photo's middle | 29.2 | 7.2 apart |
+
+The address starts about 0.3 mm under the name lines, so the bottom edge of the name window is the measurement that matters most for privacy. The card rests on the slot floor, which fixes its height, and it has 1.4 mm of play side to side.
+
+`idwindow.ts` works all of this out in card coordinates and hands `bifold.ts` two lists of outlines in the half's `(u, z)` frame: what to cut from the wall, and what to put back (the cowl). With a window the two halves are no longer mirror images, so the builder makes the front wall of each half separately and shares everything else.
+
 ## Edges
 
 - The top corners at the open edge are rounded. No overhang is involved, since material only goes away as the print climbs.
@@ -88,6 +116,8 @@ Solids that share a face only merge cleanly if the face really is shared. Two th
 - A card-sized box placed in each slot intersects no plastic, and one pushed half a millimetre down does: the card fits and has a floor under it.
 - Probe points along the path of a folded bill are all in open air.
 - Layer by layer, anything not supported by the layer below (allowing a 45° lean) is narrower than the gap it sits in. That is the "prints without support" claim, stated as a test.
+- Layer by layer, nothing is farther from support than half the widest bridge allowed, measured through the plastic of that layer. This is the check that sees a window: the first one measures the narrow way across a thin wall and would pass a bridge of any length.
+- For each ID window: the frame overlaps the card's sides and bottom, the parts meant to show are open, and the parts meant to be hidden (the address, the name, the face between the eyes) are covered.
 
 For a quick look at what a change did, `npm run inspect` writes cross-sections like the ones on this page.
 

@@ -14,6 +14,7 @@
  *   z  up, along the height of the wallet and the print
  */
 
+import { computeIdWindow, type IdLayout } from './idwindow.ts';
 import type { BifoldParams, ParamKey } from './params.ts';
 
 /** ISO/IEC 7810 ID-1: credit cards, most ID cards. */
@@ -76,6 +77,9 @@ export interface BifoldLayout {
   floorStartThickness: number;
 
   notch: { width: number; depth: number } | null;
+
+  /** The ID window in the front slot of one half, if there is one. */
+  id: IdLayout | null;
 
   cornerRadius: number;
   pocketCornerRadius: number;
@@ -201,6 +205,22 @@ export function computeLayout(p: BifoldParams): { layout: BifoldLayout; issues: 
     if (depth > 0.2) notch = { width, depth };
   }
 
+  const front = pockets.at(-1);
+  const idWindow = computeIdWindow(
+    p,
+    CARD,
+    front ? { floorZ: front.floorZ, cardU0: (cardStart + cardEnd) / 2 - CARD.length / 2 } : null,
+    notch,
+  );
+  issues.push(...idWindow.issues);
+  if (idWindow.id && idWindow.id.topZ > linerHeight) {
+    issues.push({
+      level: 'error',
+      message: `The ID slot is ${round1(idWindow.id.topZ - linerHeight)} mm taller than the liner. Add height, or show more of the ID above its slot.`,
+      keys: ['idExposure', 'height', 'linerDrop'],
+    });
+  }
+
   const cornerRadius = Math.max(0, Math.min(p.cornerRadius, linerHeight / 3, length / 4));
   const frontWall = n > 0 ? p.pocketWall : p.linerWall;
 
@@ -221,6 +241,7 @@ export function computeLayout(p: BifoldParams): { layout: BifoldLayout; issues: 
     floorFull,
     floorStartThickness,
     notch,
+    id: idWindow.id,
     cornerRadius,
     pocketCornerRadius: Math.min(cornerRadius, 3),
     chamfer: Math.min(p.bottomChamfer, length / 4),

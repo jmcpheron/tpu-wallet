@@ -19,6 +19,7 @@ interface Field {
 const GROUP_NOTES: Record<string, string> = {
   Size: 'Measured with the wallet closed.',
   Cards: 'Slots load from the top and fan out like a leather wallet.',
+  'ID window': 'Show an ID through the front slot on one side. Sized for a California licence.',
   Cash: 'Bills sit between the outer shell and the liner.',
   Fold: 'How it sits on the print bed, and how tightly it closes.',
   Walls: 'Keep these to multiples of your line width.',
@@ -64,13 +65,15 @@ export class Controls {
   private sync(params: BifoldParams): void {
     for (const [key, field] of this.fields) {
       field.show(params[key]);
+      // Fields that do nothing in the current design are put away.
+      field.row.hidden = field.def.showIf ? !field.def.showIf(params) : false;
       field.row.classList.toggle('changed', Math.abs(params[key] - DEFAULT_PARAMS[key]) > 1e-9);
     }
   }
 
   private buildGroup(group: string): HTMLElement {
     const details = el('details', 'group');
-    details.open = group === 'Size' || group === 'Cards' || group === 'Cash';
+    details.open = ['Size', 'Cards', 'ID window', 'Cash'].includes(group);
     const summary = el('summary');
     summary.append(el('span', 'group-title', group), el('span', 'group-note', GROUP_NOTES[group] ?? ''));
     details.append(summary);
@@ -94,7 +97,8 @@ export class Controls {
 
     const reset = el('button', 'field-reset', 'Reset');
     reset.type = 'button';
-    reset.title = `Back to ${format(def, def.default)}${def.unit ? ' ' + def.unit : ''}`;
+    const fallback = def.options?.[Math.round((def.default - def.min) / def.step)] ?? format(def, def.default);
+    reset.title = `Back to ${fallback}${def.unit ? ' ' + def.unit : ''}`;
     reset.addEventListener('click', () => this.store.set(def.key, def.default));
 
     head.append(label, reset);
@@ -162,10 +166,14 @@ export class Controls {
     group.setAttribute('role', 'radiogroup');
     group.setAttribute('aria-label', def.label);
 
+    if (def.options) group.classList.add('named');
+    if (def.options && def.options.length > 3) group.classList.add('wrap');
+
     const buttons: HTMLButtonElement[] = [];
     for (let v = def.min; v <= def.max; v += def.step) {
-      const button = el('button', '', String(v));
+      const button = el('button', '', def.options?.[Math.round((v - def.min) / def.step)] ?? String(v));
       button.type = 'button';
+      button.dataset.value = String(v);
       button.setAttribute('role', 'radio');
       button.addEventListener('click', () => this.store.set(def.key, v));
       buttons.push(button);
@@ -177,7 +185,7 @@ export class Controls {
       def,
       row,
       show: (value) => {
-        for (const button of buttons) button.setAttribute('aria-checked', String(Number(button.textContent) === value));
+        for (const button of buttons) button.setAttribute('aria-checked', String(Number(button.dataset.value) === value));
       },
     };
   }

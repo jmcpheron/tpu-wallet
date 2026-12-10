@@ -27,6 +27,14 @@ It needs about 105 × 32 mm of bed and 80 mm of height at the default size.
 
 Dry the filament first. Wet TPU strings and blobs, and in a 1 mm gap that means slots that grip too hard or weld shut in spots.
 
+## ID windows
+
+Nothing changes: still no supports. The top of each window is a slope or a short flat bridge in a wall two lines thick, at most 12 mm wide by default. If those flats sag or string on your machine, lower **Longest bridge**, which trades flat span for bigger 45° corners and more bars. Extra part cooling helps TPU bridge.
+
+The eye holes of the mask are about 4 mm wide, close to the smallest thing a 0.4 mm nozzle draws cleanly in TPU. Expect to pick a wisp or two out of them.
+
+Measure your own card before printing a mask or a photo window. Faces are not all in the same place in the picture, and a millimetre matters.
+
 ## After printing
 
 The slots will feel tight at first. Slide a card in and out of each a few times to break any wisps, then leave cards in overnight; TPU relaxes a little around them.
@@ -43,6 +51,9 @@ The slots will feel tight at first. Slide a card in and out of each a few times 
 | Wallet is stiff to open, or the outside wrinkles badly at the fold | Raise **Floor gap at fold** so more of the shell is free to bow. |
 | Bills are hard to get in | Raise **Bill gap** or **Liner drop**. |
 | Walls feel flimsy | Go up one line width on **Outer shell** (1.6 mm), or use a harder TPU. |
+| Mask eye holes miss your eyes | Measure from the bottom edge of the card to your eyes and set **Eye line**; set **Eye spacing** and **Eyes left or right** the same way. |
+| A sliver of the address shows under the name | Raise **Name bottom edge** (under fine tuning) by a few tenths. |
+| The ID slides out too easily | Lower **ID reveal**, widen the **Frame width**, or lower **Slot gap**. |
 | Too thick in the pocket | Start from the Slim preset: one slot per side and a 0.8 mm shell. |
 | Thin walls print as one line or with gaps | Make wall thicknesses exact multiples of your line width, or switch to Arachne. |
 
