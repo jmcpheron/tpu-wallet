@@ -2,6 +2,8 @@
 
 Design a bifold wallet in the browser and download a file your slicer can print in one piece: folded, with no supports and no assembly. It is made for TPU and similar flexible filament.
 
+**Try it: [jmcpheron.github.io/tpu-wallet](https://jmcpheron.github.io/tpu-wallet/)**
+
 ![The configurator, showing the wallet as it prints](docs/images/app-as-printed.jpg)
 
 The wallet is a classic half-fold: card slots on each side, and a full-length compartment for bills behind them. Everything about it is a parameter, from the folded size and the number of slots down to the wall thicknesses and the radius on the corners.
@@ -32,6 +34,8 @@ What has **not** been done yet is a print of the generated file. The default dim
 ## Using it
 
 ### In the browser
+
+Use the [hosted version](https://jmcpheron.github.io/tpu-wallet/), or run it locally:
 
 ```sh
 npm install
@@ -84,7 +88,7 @@ npm run build       # static site into dist/
 
 The build uses relative paths, so `dist/` works from any URL.
 
-**GitHub Pages.** A workflow is included. Push to GitHub, then in the repository's Settings → Pages set the source to "GitHub Actions". Every push to `main` tests, builds and deploys.
+**GitHub Pages.** This is how the hosted version is published. The included workflow tests, builds and deploys on every push to `main`. For a fork, set Settings → Pages → Source to "GitHub Actions" once.
 
 **Vercel, Netlify, Cloudflare Pages.** Import the repository; the defaults for a Vite project (`npm run build`, output `dist`) are right.
 
