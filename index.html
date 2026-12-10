@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TPU Wallet: design a print-in-place wallet</title>
+    <meta
+      name="description"
+      content="Design a bifold wallet that prints in one piece from flexible filament, with no supports and no assembly. Adjust the size, card slots and walls, then download a 3MF or STL."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/app/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="panel" aria-label="Design controls">
+        <header class="masthead">
+          <h1>TPU Wallet</h1>
+          <p>
+            A bifold that prints in one piece, already folded, with no supports. Shape it here, then download a file
+            for your slicer.
+          </p>
+        </header>
+
+        <section class="presets" aria-labelledby="presets-title">
+          <h2 id="presets-title">Start from</h2>
+          <div id="presets" class="chips" role="group" aria-labelledby="presets-title"></div>
+          <p id="preset-blurb" class="blurb"></p>
+        </section>
+
+        <form id="controls" class="controls" autocomplete="off"></form>
+
+        <div class="panel-foot">
+          <label class="check"><input type="checkbox" id="advanced" /> Show fine tuning</label>
+          <button type="button" id="reset" class="quiet">Reset all</button>
+        </div>
+
+        <details class="tips">
+          <summary>Printing it</summary>
+          <ul>
+            <li>Print it as it loads: standing on its bottom edge. Do not lay it flat.</li>
+            <li>TPU around 95A, 0.4 mm nozzle, 0.2 mm layers. No supports, no brim.</li>
+            <li>Every wall is solid, so infill does not matter. Go slow: 20 to 30 mm/s keeps the thin walls clean.</li>
+            <li>Dry the filament. Wet TPU strings across the card gaps and makes them sticky.</li>
+            <li>The slots are snug on purpose. Work a card in and out a few times to break any wisps.</li>
+          </ul>
+        </details>
+
+        <footer class="colophon">
+          <span>Open source, free to print and remix.</span>
+          <a id="repo-link" hidden rel="noopener">Source on GitHub</a>
+        </footer>
+      </aside>
+
+      <main class="stage">
+        <div class="viewport">
+          <canvas id="view" aria-label="3D preview of the wallet. Drag to turn it, scroll to zoom."></canvas>
+
+          <div class="toolbar">
+            <div class="segmented" role="group" aria-label="Pose">
+              <button type="button" data-pose="printed" aria-pressed="true">As printed</button>
+              <button type="button" data-pose="open" aria-pressed="false">Opened up</button>
+            </div>
+            <label class="toggle"><input type="checkbox" id="contents" checked /> Cards and cash</label>
+            <div id="colours" class="swatches" role="radiogroup" aria-label="Filament colour"></div>
+            <button type="button" id="reset-view" class="ghost">Reset view</button>
+          </div>
+
+          <div id="issues" class="issues" role="status" aria-live="polite"></div>
+          <div id="loading" class="loading">Starting the geometry kernel…</div>
+
+          <div class="cutaway">
+            <label for="cut">Cutaway</label>
+            <input type="range" id="cut" min="0" max="80" step="0.2" value="80" />
+            <output id="cut-value" for="cut">Off</output>
+          </div>
+        </div>
+
+        <section class="readout" aria-label="Summary and download">
+          <dl id="stats" class="stats"></dl>
+          <div class="actions">
+            <button type="button" id="download-3mf" class="primary" disabled>Download 3MF</button>
+            <button type="button" id="download-stl" disabled>STL</button>
+            <button type="button" id="copy-link">Copy link</button>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/app/main.ts"></script>
+  </body>
+</html>

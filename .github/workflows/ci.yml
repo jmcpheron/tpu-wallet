@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # Every run leaves a set of ready-to-slice files to download and try.
+      - run: npm run generate -- --preset all --out models
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wallet-models
+          path: models

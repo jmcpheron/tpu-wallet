@@ -1,0 +1,273 @@
+/**
+ * Turns user parameters into the concrete numbers the geometry is built from,
+ * and reports anything about a parameter set that will not work.
+ *
+ * This file is pure arithmetic with no dependency on the CAD kernel, so the UI
+ * can validate on every keystroke without waiting for a rebuild.
+ *
+ * Coordinates used throughout the model, per half of the wallet:
+ *
+ *   u  along the half, from the fold (u = 0, where the straight wall meets the
+ *      hinge arc) to the open edge (u = L)
+ *   r  through the thickness, measured from the fold axis: small r is the
+ *      inside face that meets the other half, large r is the outside
+ *   z  up, along the height of the wallet and the print
+ */
+
+import type { BifoldParams, ParamKey } from './params.ts';
+
+/** ISO/IEC 7810 ID-1: credit cards, most ID cards. */
+export const CARD = { length: 85.6, height: 53.98, thickness: 0.76 } as const;
+/** US Federal Reserve note. */
+export const BILL = { length: 155.96, height: 66.29 } as const;
+
+/** Smallest inside radius the fold is allowed to have, whatever the stack-up. */
+const MIN_HINGE_RADIUS = 1.5;
+/** Floor thickness at the very start of the taper: two 0.2 mm layers. */
+const TAPER_MIN_FLOOR = 0.4;
+
+export interface Issue {
+  level: 'error' | 'warning';
+  message: string;
+  keys: ParamKey[];
+}
+
+export interface PocketLayout {
+  /** 1 is the slot against the liner (tallest), N is the front slot. */
+  index: number;
+  /** r-range of the gap the card sits in. */
+  gap: readonly [number, number];
+  /** r-range of the wall in front of that gap. */
+  wall: readonly [number, number];
+  /** z of the surface the card rests on. */
+  floorZ: number;
+  /** z of the top of the wall in front of the card. */
+  topZ: number;
+}
+
+export interface BifoldLayout {
+  /** Half of the print opening angle, radians. Each half tilts this far from the centreline. */
+  halfAngle: number;
+
+  height: number;
+  /** Height of the liner. */
+  linerHeight: number;
+  /** Length of the straight part of each half, fold tangent to open edge. */
+  length: number;
+
+  /** Innermost face of the half. */
+  r0: number;
+  /** Liner, inside and outside face. */
+  liner: readonly [number, number];
+  /** Outer shell, inside and outside face. The outside face is the hinge's outer radius. */
+  outer: readonly [number, number];
+
+  pockets: PocketLayout[];
+  /** u where the slot walls start (fold side). */
+  pocketStart: number;
+  /** u-range of the opening a card occupies. */
+  cardSpan: readonly [number, number];
+
+  floor: number;
+  seam: number;
+  /** u where the bill compartment floor starts, and where it reaches full thickness. */
+  floorStart: number;
+  floorFull: number;
+  floorStartThickness: number;
+
+  notch: { width: number; depth: number } | null;
+
+  cornerRadius: number;
+  pocketCornerRadius: number;
+  chamfer: number;
+  edgeRadiusOuter: number;
+  edgeRadiusInner: number;
+}
+
+export interface BifoldSummary {
+  foldedWidth: number;
+  foldedThickness: number;
+  height: number;
+  /** Length of the wallet laid open, measured along the liner. */
+  openLength: number;
+  /** How much longer the shell is than the liner across the fold. */
+  shellSlack: number;
+  billDepth: number;
+  billLength: number;
+  cardCapacity: number;
+  /** Bed space the print takes: along the wallet, and across the open V. */
+  printLength: number;
+  printDepth: number;
+}
+
+export function computeLayout(p: BifoldParams): { layout: BifoldLayout; issues: Issue[] } {
+  const issues: Issue[] = [];
+  const n = p.pocketsPerSide;
+
+  // Stack up the layers from the liner inward, so that every shared face is
+  // the same floating point number wherever it is used.
+  const stack = n * (p.cardGap + p.pocketWall);
+  const linerInner = Math.max(p.closeGap / 2 + stack, MIN_HINGE_RADIUS);
+  const pockets: PocketLayout[] = [];
+  let r = linerInner;
+  for (let i = 1; i <= n; i++) {
+    const gapOuter = r;
+    const gapInner = gapOuter - p.cardGap;
+    const wallInner = gapInner - p.pocketWall;
+    const floorZ = p.floor + (n - i) * p.cardStagger;
+    pockets.push({
+      index: i,
+      gap: [gapInner, gapOuter],
+      wall: [wallInner, gapInner],
+      floorZ,
+      topZ: floorZ + CARD.height - p.cardExposure,
+    });
+    r = wallInner;
+  }
+  const r0 = r;
+
+  const linerOuter = linerInner + p.linerWall;
+  const outerInner = linerOuter + p.billGap;
+  const outerOuter = outerInner + p.outerWall;
+
+  const length = p.width - outerOuter;
+  const height = p.height;
+  const linerHeight = height - p.linerDrop;
+
+  const cardEnd = length - p.seam;
+  const cardStart = cardEnd - (CARD.length + p.cardClearance);
+  const pocketStart = cardStart - p.seam;
+
+  if (n > 0 && pocketStart < 1) {
+    const need = outerOuter + 1 + 2 * p.seam + CARD.length + p.cardClearance;
+    issues.push({
+      level: 'error',
+      message: `Too narrow for a card slot. This stack-up needs a folded width of at least ${ceilTo(need, 0.5)} mm.`,
+      keys: ['width'],
+    });
+  }
+  if (length < 30) {
+    issues.push({ level: 'error', message: 'Folded width is too small for the fold radius.', keys: ['width'] });
+  }
+  if (linerHeight < 20) {
+    issues.push({ level: 'error', message: 'Liner drop leaves almost no liner.', keys: ['linerDrop', 'height'] });
+  }
+
+  const tallest = pockets[0];
+  if (tallest && tallest.topZ > linerHeight) {
+    issues.push({
+      level: 'error',
+      message: `The back card slot is ${round1(tallest.topZ - linerHeight)} mm taller than the liner. Add height, or reduce the stagger or liner drop.`,
+      keys: ['height', 'cardStagger', 'linerDrop', 'cardExposure'],
+    });
+  }
+  if (tallest && tallest.floorZ + CARD.height > height + 0.05) {
+    issues.push({
+      level: 'warning',
+      message: `Cards in the back slot will stand ${round1(tallest.floorZ + CARD.height - height)} mm above the top of the wallet.`,
+      keys: ['height', 'cardStagger'],
+    });
+  }
+  const billDepth = linerHeight - p.floor;
+  if (billDepth < BILL.height) {
+    issues.push({
+      level: 'warning',
+      message: `US bills are ${BILL.height} mm tall and will stand ${round1(BILL.height - billDepth)} mm above the liner.`,
+      keys: ['height', 'linerDrop'],
+    });
+  }
+
+  // Bill compartment floor. Keep at least a little full-thickness floor at the
+  // open edge, whatever the sliders say.
+  const floorStart = Math.min(p.hingeFloorGap, Math.max(0, cardEnd - 12));
+  const floorFull = Math.min(floorStart + p.floorTaper, cardEnd - 6);
+  const floorStartThickness = Math.min(TAPER_MIN_FLOOR, p.floor);
+
+  // The fold's mid-gap arc plus the two straights is what a bill has to fit in.
+  const billLength = 2 * cardEnd + Math.PI * (linerOuter + p.billGap / 2);
+  if (billLength < BILL.length) {
+    issues.push({
+      level: 'warning',
+      message: `US bills are ${round1(BILL.length)} mm long; the bill compartment is ${round1(billLength)} mm.`,
+      keys: ['width'],
+    });
+  }
+
+  let notch: BifoldLayout['notch'] = null;
+  if (n > 0 && p.notchDepth > 0 && p.notchWidth >= 4) {
+    const width = Math.min(p.notchWidth, CARD.length - 20);
+    const slotDepth = CARD.height - p.cardExposure;
+    const depth = Math.min(p.notchDepth, width / 2, Math.max(0, slotDepth - 20));
+    if (depth > 0.2) notch = { width, depth };
+  }
+
+  const cornerRadius = Math.max(0, Math.min(p.cornerRadius, linerHeight / 3, length / 4));
+  const frontWall = n > 0 ? p.pocketWall : p.linerWall;
+
+  const layout: BifoldLayout = {
+    halfAngle: (p.printAngle * Math.PI) / 360,
+    height,
+    linerHeight,
+    length,
+    r0,
+    liner: [linerInner, linerOuter],
+    outer: [outerInner, outerOuter],
+    pockets,
+    pocketStart,
+    cardSpan: [cardStart, cardEnd],
+    floor: p.floor,
+    seam: p.seam,
+    floorStart,
+    floorFull,
+    floorStartThickness,
+    notch,
+    cornerRadius,
+    pocketCornerRadius: Math.min(cornerRadius, 3),
+    chamfer: Math.min(p.bottomChamfer, length / 4),
+    // Rounding much past the wall thickness would start eating the seam behind it.
+    edgeRadiusOuter: Math.min(p.edgeRadius, p.outerWall + 0.5),
+    edgeRadiusInner: Math.min(p.edgeRadius, frontWall + 0.5),
+  };
+  return { layout, issues };
+}
+
+/**
+ * Where a point of the upper half sits on the print bed: the half's straight
+ * (u, r) frame tilted by the half angle about the fold axis. The lower half is
+ * the mirror image in y.
+ */
+export function placer(layout: BifoldLayout): (u: number, r: number) => [number, number] {
+  const ca = Math.cos(layout.halfAngle);
+  const sa = Math.sin(layout.halfAngle);
+  return (u, r) => [u * ca - r * sa, u * sa + r * ca];
+}
+
+export function summarize(p: BifoldParams, layout: BifoldLayout): BifoldSummary {
+  const sweep = Math.PI - 2 * layout.halfAngle;
+  const linerMid = (layout.liner[0] + layout.liner[1]) / 2;
+  const outerMid = (layout.outer[0] + layout.outer[1]) / 2;
+  const cardEnd = layout.cardSpan[1];
+  const place = placer(layout);
+  const outerCorner = place(layout.length, layout.outer[1]);
+  const innerCorner = place(layout.length, layout.r0);
+  return {
+    printLength: layout.outer[1] + Math.max(outerCorner[0], innerCorner[0]),
+    printDepth: 2 * outerCorner[1],
+    foldedWidth: p.width,
+    foldedThickness: 2 * layout.outer[1],
+    height: layout.height,
+    openLength: 2 * layout.length + sweep * linerMid,
+    shellSlack: sweep * (outerMid - linerMid),
+    billDepth: layout.linerHeight - layout.floor,
+    billLength: 2 * cardEnd + Math.PI * (layout.liner[1] + p.billGap / 2),
+    cardCapacity: 2 * layout.pockets.length * Math.max(1, Math.floor(p.cardGap / (CARD.thickness + 0.1))),
+  };
+}
+
+function round1(v: number): number {
+  return Math.round(v * 10) / 10;
+}
+
+function ceilTo(v: number, step: number): number {
+  return Math.ceil(v / step - 1e-9) * step;
+}

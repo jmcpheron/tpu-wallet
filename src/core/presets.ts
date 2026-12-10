@@ -1,0 +1,45 @@
+import { DEFAULT_PARAMS, type BifoldParams } from './params.ts';
+
+export interface Preset {
+  id: string;
+  name: string;
+  blurb: string;
+  params: BifoldParams;
+}
+
+const preset = (id: string, name: string, blurb: string, overrides: Partial<BifoldParams>): Preset => ({
+  id,
+  name,
+  blurb,
+  params: { ...DEFAULT_PARAMS, ...overrides },
+});
+
+export const PRESETS: readonly Preset[] = [
+  preset('classic', 'Classic', 'Four card slots and a full-length bill compartment.', {}),
+  preset('slim', 'Slim', 'One slot per side and thinner walls. About half the thickness.', {
+    pocketsPerSide: 1,
+    outerWall: 0.8,
+    billGap: 1.2,
+    cardExposure: 14,
+    cornerRadius: 4,
+    edgeRadius: 1,
+  }),
+  preset('stacker', 'Stacker', 'Six slots, for people who carry every card they own.', {
+    pocketsPerSide: 3,
+    cardStagger: 9,
+    cardExposure: 10,
+    height: 84,
+    width: 106,
+  }),
+  preset('double-up', 'Double-up', 'Four wide slots that each hold two cards.', {
+    cardGap: 1.8,
+    width: 106,
+  }),
+  preset('tall-notes', 'Tall notes', 'Extra height for euro, pound and other taller banknotes.', {
+    height: 92,
+    linerDrop: 5,
+    cardStagger: 14,
+  }),
+];
+
+export const DEFAULT_PRESET_ID = 'classic';

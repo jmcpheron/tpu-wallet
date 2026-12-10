@@ -1,0 +1,35 @@
+{
+  "name": "tpu-wallet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Parametric, print-in-place wallets for flexible filament. Design one in the browser and download it ready to slice.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "generate": "tsx scripts/generate.ts",
+    "inspect": "tsx scripts/inspect.ts"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "manifold-3d": "^4.0.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}
