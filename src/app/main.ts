@@ -19,13 +19,28 @@ type Pose = 'printed' | 'open';
 /** How far the "opened up" preview spreads the halves, in degrees. */
 const OPEN_ANGLE = 116;
 
-const COLOURS = [
-  { name: 'Signal orange', hex: '#e2571c' },
-  { name: 'Graphite', hex: '#3a3d42' },
-  { name: 'Slate blue', hex: '#4a6c94' },
-  { name: 'Moss', hex: '#6f8f5f' },
-  { name: 'Oxblood', hex: '#8c2f39' },
-  { name: 'Bone', hex: '#d8d0bf' },
+interface Filament {
+  id: string;
+  name: string;
+  hex: string;
+  /** Below 1 the preview draws the wallet as translucent filament. */
+  opacity?: number;
+  /** CSS background for the picker, when a flat colour would not read. */
+  swatch?: string;
+}
+
+const COLOURS: Filament[] = [
+  { id: 'gray', name: 'Gray', hex: '#8a8e93' },
+  { id: 'neon-green', name: 'Neon green', hex: '#63e62c' },
+  { id: 'powder-blue', name: 'Powder blue', hex: '#a6c9e6' },
+  {
+    id: 'clear',
+    name: 'Clear',
+    hex: '#e6edf0',
+    opacity: 0.34,
+    swatch: 'repeating-conic-gradient(#c3cace 0% 25%, #ffffff 0% 50%) 50% / 10px 10px',
+  },
+  { id: 'pink', name: 'Pink', hex: '#f48cb4' },
 ];
 const COLOUR_KEY = 'tpu-wallet.colour';
 
@@ -221,25 +236,31 @@ function applyCut(): void {
 }
 cut.addEventListener('input', applyCut);
 
+/** The page's accent follows the filament; styles.css holds the palettes. */
+function applyColour(colour: Filament): void {
+  viewer.setColor(colour.hex, colour.opacity);
+  document.documentElement.dataset.filament = colour.id;
+}
+
 const colourBox = $('colours');
 const savedColour = localStorage.getItem(COLOUR_KEY);
-const startColour = COLOURS.find((c) => c.hex === savedColour) ?? COLOURS[0]!;
+const startColour = COLOURS.find((c) => c.id === savedColour) ?? COLOURS[0]!;
 for (const colour of COLOURS) {
   const button = document.createElement('button');
   button.type = 'button';
   button.setAttribute('role', 'radio');
   button.setAttribute('aria-label', colour.name);
   button.title = colour.name;
-  button.style.setProperty('--swatch', colour.hex);
+  button.style.setProperty('--swatch', colour.swatch ?? colour.hex);
   button.setAttribute('aria-checked', String(colour === startColour));
   button.addEventListener('click', () => {
     for (const other of colourBox.children) other.setAttribute('aria-checked', String(other === button));
-    viewer.setColor(colour.hex);
-    localStorage.setItem(COLOUR_KEY, colour.hex);
+    applyColour(colour);
+    localStorage.setItem(COLOUR_KEY, colour.id);
   });
   colourBox.append(button);
 }
-viewer.setColor(startColour.hex);
+applyColour(startColour);
 
 // --- Panel footer -----------------------------------------------------------
 

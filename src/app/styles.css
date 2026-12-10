@@ -1,34 +1,67 @@
 /* TPU Wallet: a single-page design tool. Controls on the left, the model on
-   the right. Warm paper neutrals, one orange accent, the colour of the default
-   filament. */
+   the right. Neutral greys, plus one accent that follows the filament picked
+   in the viewer, so the page always sits with the colour of the wallet. */
 
 :root {
-  --paper: #f5f3ee;
-  --panel: #fbfaf7;
+  --paper: #f2f3f4;
+  --panel: #fafafb;
   --field: #ffffff;
-  --ink: #1e1d1a;
-  --ink-2: #57544d;
-  --ink-3: #807c73;
-  --rule: #e3dfd6;
-  --rule-strong: #cfcabd;
-  --accent: #cf4510;
-  --accent-soft: #fbe6da;
-  --on-accent: #ffffff;
-  --stage-hi: #f1efe9;
-  --stage-lo: #d9d6cd;
-  --glass: rgb(251 250 247 / 0.86);
-  --bed-line: #d2cdc2;
-  --bed-line-strong: #b4ad9f;
+  --ink: #1c1d1f;
+  --ink-2: #53565b;
+  --ink-3: #71747a;
+  --rule: #e1e3e6;
+  --rule-strong: #c8cbd0;
+  --stage-hi: #eff0f2;
+  --stage-lo: #d5d8dc;
+  --glass: rgb(250 250 251 / 0.86);
+  --bed-line: #cdd0d4;
+  --bed-line-strong: #aeb2b8;
   --warn: #8a5200;
   --warn-bg: #fff3d1;
   --error: #a8261b;
   --error-bg: #fde5e1;
+
+  /* The accent comes in four parts: a fill, the text that sits on the fill,
+     a version dark (or light) enough to use as text and outlines on the
+     panel, and a faint halo. The defaults are the gray filament. */
+  --accent: #5f646a;
+  --on-accent: #ffffff;
+  --accent-ink: #51565c;
+  --accent-soft: #e4e6e9;
 
   --radius: 8px;
   --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
 
   color-scheme: light dark;
+}
+
+:root[data-filament='neon-green'] {
+  --accent: #63e62c;
+  --on-accent: #0d2a02;
+  --accent-ink: #24780a;
+  --accent-soft: #dcf7cf;
+}
+
+:root[data-filament='powder-blue'] {
+  --accent: #a6c9e6;
+  --on-accent: #0f2638;
+  --accent-ink: #2a6594;
+  --accent-soft: #dcebf6;
+}
+
+:root[data-filament='clear'] {
+  --accent: #e3eaee;
+  --on-accent: #1c2a33;
+  --accent-ink: #4a5a65;
+  --accent-soft: #e6ecef;
+}
+
+:root[data-filament='pink'] {
+  --accent: #f48cb4;
+  --on-accent: #3d0a20;
+  --accent-ink: #b02a63;
+  --accent-soft: #fbdfea;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -41,9 +74,6 @@
     --ink-3: #8b8881;
     --rule: #2d2e33;
     --rule-strong: #43454b;
-    --accent: #ff7d42;
-    --accent-soft: #3a2417;
-    --on-accent: #1a0d05;
     --stage-hi: #2b2c31;
     --stage-lo: #17181b;
     --glass: rgb(28 29 32 / 0.86);
@@ -53,6 +83,39 @@
     --warn-bg: #3a2e12;
     --error: #ff9f94;
     --error-bg: #3d1a17;
+
+    --accent: #9da1a6;
+    --on-accent: #131416;
+    --accent-ink: #b4b8bd;
+    --accent-soft: #2f3135;
+  }
+
+  :root[data-filament='neon-green'] {
+    --accent: #63e62c;
+    --on-accent: #0d2a02;
+    --accent-ink: #7cf04a;
+    --accent-soft: #1d3312;
+  }
+
+  :root[data-filament='powder-blue'] {
+    --accent: #a6c9e6;
+    --on-accent: #0f2638;
+    --accent-ink: #a6c9e6;
+    --accent-soft: #1e3040;
+  }
+
+  :root[data-filament='clear'] {
+    --accent: #dfe7eb;
+    --on-accent: #1c2a33;
+    --accent-ink: #cfd9de;
+    --accent-soft: #2c3236;
+  }
+
+  :root[data-filament='pink'] {
+    --accent: #f48cb4;
+    --on-accent: #3d0a20;
+    --accent-ink: #f79cbf;
+    --accent-soft: #3d1f2b;
   }
 }
 
@@ -86,7 +149,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-ink);
   outline-offset: 2px;
 }
 
@@ -138,6 +201,8 @@ button {
   margin-right: 0.45em;
   border-radius: 2px 2px 2px 50%;
   background: var(--accent);
+  /* Keeps the pale filaments visible against the panel. */
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent), var(--ink) 30%);
 }
 
 .masthead p {
@@ -282,7 +347,7 @@ button {
   padding: 0 2px;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--accent-ink);
   font-size: 12px;
 }
 
@@ -305,7 +370,7 @@ button {
 }
 
 .field-value:focus-within {
-  border-color: var(--accent);
+  border-color: var(--accent-ink);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
@@ -412,7 +477,7 @@ input[type='range']::-moz-range-thumb {
 input[type='range']:hover::-webkit-slider-thumb,
 input[type='range']:active::-webkit-slider-thumb {
   background: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-ink);
 }
 
 .field-choice {
@@ -471,7 +536,7 @@ input[type='checkbox'] {
   width: 15px;
   height: 15px;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--accent-ink);
 }
 
 .quiet {
@@ -751,14 +816,14 @@ input[type='checkbox'] {
 
 .actions .primary {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: color-mix(in oklab, var(--accent), var(--ink) 30%);
   color: var(--on-accent);
   font-weight: 600;
 }
 
 .actions .primary:hover:not(:disabled) {
   filter: brightness(1.07);
-  border-color: var(--accent);
+  border-color: var(--accent-ink);
 }
 
 /* --- Narrow screens: model on top and pinned, controls scroll beneath ------ */

@@ -70,7 +70,7 @@ export class Viewer {
     this.scene.add(sky, this.shadowLight, this.shadowLight.target, fill);
 
     this.material = new THREE.MeshStandardMaterial({
-      color: 0xe2571c,
+      color: 0x8a8e93,
       roughness: 0.68,
       metalness: 0,
       clippingPlanes: [this.cutPlane],
@@ -104,7 +104,7 @@ export class Viewer {
     this.stencilFront = stencil(THREE.FrontSide, THREE.DecrementWrapStencilOp);
 
     this.capMaterial = new THREE.MeshStandardMaterial({
-      color: 0xe2571c,
+      color: 0x8a8e93,
       roughness: 0.9,
       metalness: 0,
       stencilWrite: true,
@@ -120,7 +120,7 @@ export class Viewer {
 
     this.scene.add(this.model, this.stencilBack, this.stencilFront, this.cap, this.contents, this.bed);
     this.setCut(null);
-    this.setColor('#e2571c');
+    this.setColor('#8a8e93');
     this.buildBed();
 
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement ?? canvas);
@@ -178,8 +178,18 @@ export class Viewer {
     this.requestRender();
   }
 
-  setColor(hex: string): void {
+  /** Opacity below 1 draws the wallet as translucent filament. */
+  setColor(hex: string, opacity = 1): void {
+    const translucent = opacity < 1;
     this.material.color.set(hex);
+    this.material.opacity = opacity;
+    // Without depth writes every wall adds its own layer of haze, so stacked
+    // walls read denser than a single one, the way clear TPU does.
+    this.material.depthWrite = !translucent;
+    if (this.material.transparent !== translucent) {
+      this.material.transparent = translucent;
+      this.material.needsUpdate = true;
+    }
     // The cut face is drawn a little lighter so it stands apart from the walls.
     this.capMaterial.color.set(hex).lerp(new THREE.Color(0xffffff), 0.28);
     this.requestRender();
