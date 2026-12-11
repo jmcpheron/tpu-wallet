@@ -26,6 +26,12 @@ export const BILL = { length: 155.96, height: 66.29 } as const;
 const MIN_HINGE_RADIUS = 1.5;
 /** Floor thickness at the very start of the taper: two 0.2 mm layers. */
 const TAPER_MIN_FLOOR = 0.4;
+/** Length a wall takes to taper from the fold thickness to its own, per millimetre of difference. */
+const FOLD_RAMP = 4;
+/** Shortest that taper is allowed to be. */
+const FOLD_RAMP_MIN = 2;
+/** Air between the brace and the open edges it passes in front of. */
+const BRACE_GAP = 1.5;
 
 export interface Issue {
   level: 'error' | 'warning';
@@ -44,6 +50,39 @@ export interface PocketLayout {
   floorZ: number;
   /** z of the top of the wall in front of the card. */
   topZ: number;
+}
+
+/**
+ * The walls round the fold, which can be thinner than along the halves. The
+ * shell's outside face and the liner's inside face stay where they are; it is
+ * the two faces of the bill gap that move apart.
+ */
+export interface FoldLayout {
+  /** Inside face of the shell round the fold. Equal to `outer[0]` when the shell is not thinned. */
+  shellInner: number;
+  /** Outside face of the liner round the fold. Equal to `liner[1]` when the liner is not thinned. */
+  linerOuter: number;
+  /** u on each half where the walls stop being thin. */
+  thinEnd: number;
+  /** u where the shell, and the liner, are back to full thickness. */
+  shellFull: number;
+  linerFull: number;
+}
+
+/**
+ * A web across the open edges, there only to hold the two halves together
+ * while printing. It joins the end of each shell and nothing else.
+ */
+export interface BraceLayout {
+  wall: number;
+  /** r, on each half, of the centre of the tab that joins the brace to the shell. */
+  tabR: number;
+  /** u where that tab starts, inside the end of the shell. */
+  tabStart: number;
+  /** Air between the web and the nearest point of the open edges. */
+  gap: number;
+  /** Top of the brace: where the shell's open edge starts to round over. */
+  top: number;
 }
 
 export interface BifoldLayout {
@@ -80,6 +119,10 @@ export interface BifoldLayout {
 
   /** The ID window in the front slot of one half, if there is one. */
   id: IdLayout | null;
+
+  fold: FoldLayout;
+  /** Only ever present in the print pose. */
+  brace: BraceLayout | null;
 
   cornerRadius: number;
   pocketCornerRadius: number;
@@ -223,6 +266,34 @@ export function computeLayout(p: BifoldParams): { layout: BifoldLayout; issues: 
 
   const cornerRadius = Math.max(0, Math.min(p.cornerRadius, linerHeight / 3, length / 4));
   const frontWall = n > 0 ? p.pocketWall : p.linerWall;
+  const edgeRadiusOuter = Math.min(p.edgeRadius, p.outerWall + 0.5);
+
+  // Round the fold neither wall is thicker than `foldWall`. Faces that do not
+  // move keep the very numbers they have along the halves.
+  const shellThinning = Math.max(0, p.outerWall - p.foldWall);
+  const linerThinning = Math.max(0, p.linerWall - p.foldWall);
+  const thinEnd = Math.min(p.foldReach, length / 3);
+  const taperEnd = (thinning: number) => (thinning > 0 ? thinEnd + Math.max(FOLD_RAMP_MIN, FOLD_RAMP * thinning) : thinEnd);
+  const fold: FoldLayout = {
+    shellInner: shellThinning > 0 ? outerOuter - p.foldWall : outerInner,
+    linerOuter: linerThinning > 0 ? linerInner + p.foldWall : linerOuter,
+    thinEnd,
+    shellFull: taperEnd(shellThinning),
+    linerFull: taperEnd(linerThinning),
+  };
+
+  const brace: BraceLayout | null =
+    p.brace !== 0
+      ? {
+          wall: p.braceWall,
+          // Centred in the shell's thickness, or flush with its outside if the brace is the thicker.
+          tabR: outerOuter - Math.max(p.braceWall, p.outerWall) / 2,
+          // Deep enough to be inside the shell whatever the edge rounding took off.
+          tabStart: length - (edgeRadiusOuter + 0.3),
+          gap: BRACE_GAP,
+          top: height - cornerRadius,
+        }
+      : null;
 
   const layout: BifoldLayout = {
     halfAngle: (p.printAngle * Math.PI) / 360,
@@ -242,11 +313,13 @@ export function computeLayout(p: BifoldParams): { layout: BifoldLayout; issues: 
     floorStartThickness,
     notch,
     id: idWindow.id,
+    fold,
+    brace,
     cornerRadius,
     pocketCornerRadius: Math.min(cornerRadius, 3),
     chamfer: Math.min(p.bottomChamfer, length / 4),
     // Rounding much past the wall thickness would start eating the seam behind it.
-    edgeRadiusOuter: Math.min(p.edgeRadius, p.outerWall + 0.5),
+    edgeRadiusOuter,
     edgeRadiusInner: Math.min(p.edgeRadius, frontWall + 0.5),
   };
   return { layout, issues };
@@ -263,17 +336,34 @@ export function placer(layout: BifoldLayout): (u: number, r: number) => [number,
   return (u, r) => [u * ca - r * sa, u * sa + r * ca];
 }
 
+/**
+ * Centreline of the brace on the bed, upper half only: from inside the end of
+ * the shell, straight out past the open edge, to the corner where it turns to
+ * cross to the other half. The lower half is the mirror image.
+ */
+export function braceLine(layout: BifoldLayout, brace: BraceLayout): [[number, number], [number, number]] {
+  const place = placer(layout);
+  const ca = Math.cos(layout.halfAngle);
+  const sa = Math.sin(layout.halfAngle);
+  // The inside corner of the open edge is what sticks out farthest.
+  const webX = Math.max(place(layout.length, layout.r0)[0], place(layout.length, layout.outer[1])[0]) + brace.gap + brace.wall / 2;
+  const cornerU = (webX + brace.tabR * sa) / ca;
+  return [place(brace.tabStart, brace.tabR), [webX, cornerU * sa + brace.tabR * ca]];
+}
+
 export function summarize(p: BifoldParams, layout: BifoldLayout): BifoldSummary {
   const sweep = Math.PI - 2 * layout.halfAngle;
-  const linerMid = (layout.liner[0] + layout.liner[1]) / 2;
-  const outerMid = (layout.outer[0] + layout.outer[1]) / 2;
+  const linerMid = (layout.liner[0] + layout.fold.linerOuter) / 2;
+  const outerMid = (layout.fold.shellInner + layout.outer[1]) / 2;
   const cardEnd = layout.cardSpan[1];
   const place = placer(layout);
   const outerCorner = place(layout.length, layout.outer[1]);
   const innerCorner = place(layout.length, layout.r0);
+  // The far corners of the brace, if there is one, are rounded to half its thickness.
+  const braceCorner = layout.brace ? braceLine(layout, layout.brace)[1].map((v) => v + layout.brace!.wall / 2) : [0, 0];
   return {
-    printLength: layout.outer[1] + Math.max(outerCorner[0], innerCorner[0]),
-    printDepth: 2 * outerCorner[1],
+    printLength: layout.outer[1] + Math.max(outerCorner[0], innerCorner[0], braceCorner[0]!),
+    printDepth: 2 * Math.max(outerCorner[1], braceCorner[1]!),
     foldedWidth: p.width,
     foldedThickness: 2 * layout.outer[1],
     height: layout.height,

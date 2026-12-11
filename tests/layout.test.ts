@@ -65,6 +65,61 @@ describe('computeLayout', () => {
   });
 });
 
+describe('fold thickness', () => {
+  it('leaves both walls alone at the defaults, using the very same faces', () => {
+    const { layout } = layoutOf();
+    expect(layout.fold.shellInner).toBe(layout.outer[0]);
+    expect(layout.fold.linerOuter).toBe(layout.liner[1]);
+  });
+
+  it('caps the shell round the fold when the shell is made thicker', () => {
+    const { layout } = layoutOf({ outerWall: 2, width: 106 });
+    expect(layout.outer[1] - layout.outer[0]).toBeCloseTo(2, 9);
+    expect(layout.outer[1] - layout.fold.shellInner).toBeCloseTo(1.2, 9);
+    expect(layout.fold.linerOuter).toBe(layout.liner[1]);
+    // Thin for 8 mm, then 4 mm of taper per millimetre of difference.
+    expect(layout.fold.thinEnd).toBe(8);
+    expect(layout.fold.shellFull).toBeCloseTo(8 + 3.2, 9);
+  });
+
+  it('caps the liner too once the fold is thinner than it', () => {
+    const { layout } = layoutOf({ foldWall: 0.6 });
+    expect(layout.outer[1] - layout.fold.shellInner).toBeCloseTo(0.6, 9);
+    expect(layout.fold.linerOuter - layout.liner[0]).toBeCloseTo(0.6, 9);
+    expect(layout.fold.linerFull).toBeCloseTo(8 + 2, 9);
+  });
+
+  it('does not change the outside size of the wallet', () => {
+    const thick = layoutOf({ outerWall: 2 });
+    const thin = layoutOf({ outerWall: 2, foldWall: 0.4 });
+    expect(thin.layout.outer).toEqual(thick.layout.outer);
+    expect(summarize(DEFAULT_PARAMS, thin.layout).foldedThickness).toBe(summarize(DEFAULT_PARAMS, thick.layout).foldedThickness);
+  });
+});
+
+describe('tear-off brace', () => {
+  it('is off by default', () => {
+    expect(layoutOf().layout.brace).toBeNull();
+  });
+
+  it('joins the middle of the shell and stops where the top corner rounds over', () => {
+    const { layout, issues } = layoutOf({ brace: 1 });
+    expect(issues).toEqual([]);
+    const brace = layout.brace!;
+    expect(brace.wall).toBe(DEFAULT_PARAMS.braceWall);
+    expect(brace.tabR).toBeCloseTo((layout.outer[0] + layout.outer[1]) / 2, 9);
+    expect(brace.tabStart).toBeLessThan(layout.length - layout.edgeRadiusOuter);
+    expect(brace.top).toBeCloseTo(layout.height - layout.cornerRadius, 9);
+  });
+
+  it('adds its standoff and thickness to the bed length', () => {
+    const plain = summarize(DEFAULT_PARAMS, layoutOf().layout);
+    const braced = summarize(DEFAULT_PARAMS, layoutOf({ brace: 1 }).layout);
+    expect(braced.printLength - plain.printLength).toBeCloseTo(1.5 + DEFAULT_PARAMS.braceWall, 6);
+    expect(braced.printDepth - plain.printDepth).toBeLessThan(0.2);
+  });
+});
+
 describe('validation', () => {
   it('rejects a wallet too narrow for a card, and says how wide it must be', () => {
     const { issues } = layoutOf({ width: 96 });

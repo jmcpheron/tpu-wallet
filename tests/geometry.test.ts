@@ -7,6 +7,8 @@ import {
   PARAM_DEFS,
   PRESETS,
   billPath,
+  braceLine,
+  buildBifold,
   cardPlacements,
   computeLayout,
   normalizeParams,
@@ -15,7 +17,7 @@ import {
   type BifoldLayout,
   type BifoldParams,
 } from '../src/core/index.ts';
-import { mulberry32, withWallet } from './kernel.ts';
+import { loadKernel, mulberry32, withWallet } from './kernel.ts';
 
 const deg = (r: number) => (r * 180) / Math.PI;
 
@@ -336,6 +338,182 @@ describe('ID window', () => {
         }
       });
     }
+  });
+});
+
+/** Whether the wallet is solid at points given in the upper half's own (u, r) frame. */
+function solidAt(solid: Manifold, layout: BifoldLayout, spots: [number, number, number][]): boolean[] {
+  const place = placer(layout);
+  return solid.windingNumber(spots.map(([u, r, z]): [number, number, number] => [...place(u, r), z])).map((w) => w !== 0);
+}
+
+/** Holes in the outline of one layer. */
+function holesAt(solid: Manifold, z: number): number {
+  const section = solid.slice(z);
+  const polygons = section.toPolygons();
+  section.delete();
+  const area = (poly: ArrayLike<ArrayLike<number>>) => {
+    let sum = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i]!;
+      const b = poly[(i + 1) % poly.length]!;
+      sum += a[0]! * b[1]! - b[0]! * a[1]!;
+    }
+    return sum / 2;
+  };
+  return polygons.filter((poly) => area(poly) < 0).length;
+}
+
+describe('fold thickness', () => {
+  const thick: BifoldParams = { ...DEFAULT_PARAMS, outerWall: 2, linerWall: 1.2, foldWall: 0.8, width: 107 };
+
+  it('changes nothing until a wall is thicker than the fold', async () => {
+    const volume = (params: BifoldParams) => withWallet(params, (solid) => solid.volume());
+    const base = await volume(DEFAULT_PARAMS);
+    expect(await volume({ ...DEFAULT_PARAMS, foldWall: 2.4, foldReach: 20 })).toBeCloseTo(base, 6);
+    expect(await volume({ ...DEFAULT_PARAMS, foldWall: 1.2, foldReach: 0 })).toBeCloseTo(base, 6);
+    expect(await volume({ ...DEFAULT_PARAMS, foldWall: 0.8 })).toBeLessThan(base - 50);
+  });
+
+  it('is sound, holds its cards, leaves the bill path clear and prints without support', async () => {
+    await withWallet(thick, (solid, layout, k) => {
+      expectSoundSolid(solid, layout);
+      expectCardsFit(solid, layout, k);
+      expect(solid.genus()).toBe(1 - 2);
+      const path = billPath(layout);
+      expect(solid.windingNumber(path.points.map(([x, y]): [number, number, number] => [x, y, 30])).every((w) => w === 0)).toBe(true);
+      expect(longestReach(solid, layout.height)).toBeLessThanOrEqual(widestSpan(thick, layout) / 2 + 0.3);
+    });
+  });
+
+  it('thins both walls round the fold, from the bill gap side', async () => {
+    await withWallet(thick, (solid, layout) => {
+      const { fold, outer, liner } = layout;
+      expect(outer[1] - fold.shellInner).toBeCloseTo(0.8, 9);
+      expect(fold.linerOuter - liner[0]).toBeCloseTo(0.8, 9);
+      const z = 30;
+      // On the centreline of the fold, where r is simply -x.
+      const across = [outer[1] - 0.1, fold.shellInner + 0.1, fold.shellInner - 0.1, fold.linerOuter + 0.1, fold.linerOuter - 0.1, liner[0] + 0.1];
+      expect(solid.windingNumber(across.map((r): [number, number, number] => [-r, 0, z])).map((w) => w !== 0)).toEqual([
+        true, true, false, false, true, true,
+      ]);
+      // The same along the thin stretch of a half...
+      const u = fold.thinEnd / 2;
+      expect(solidAt(solid, layout, across.map((r): [number, number, number] => [u, r, z]))).toEqual([true, true, false, false, true, true]);
+      // ...and past the taper both walls are whole again.
+      const past = Math.max(fold.shellFull, fold.linerFull) + 1;
+      expect(solidAt(solid, layout, [[past, outer[0] + 0.1, z], [past, outer[0] - 0.1, z], [past, liner[1] + 0.1, z], [past, liner[1] - 0.1, z]])).toEqual([
+        true, false, false, true,
+      ]);
+    });
+  });
+
+  it('tapers back to full thickness rather than stepping', async () => {
+    await withWallet(thick, (solid, layout) => {
+      const { fold, outer } = layout;
+      const mid = (fold.thinEnd + fold.shellFull) / 2;
+      const halfway = (outer[0] + fold.shellInner) / 2;
+      expect(solidAt(solid, layout, [[mid, halfway + 0.1, 30], [mid, halfway - 0.1, 30]])).toEqual([true, false]);
+    });
+  });
+
+  it('still joins the floor to both walls where they are thin', async () => {
+    const params = { ...thick, hingeFloorGap: 2, floorTaper: 0, foldReach: 14 };
+    await withWallet(params, (solid, layout) => {
+      expectSoundSolid(solid, layout);
+      const { fold } = layout;
+      expect(layout.floorStart).toBeLessThan(fold.thinEnd);
+      const u = (layout.floorStart + fold.thinEnd) / 2;
+      const z = layout.floor / 2;
+      expect(solidAt(solid, layout, [[u, fold.shellInner - 0.02, z], [u, fold.linerOuter + 0.02, z], [u, (fold.shellInner + fold.linerOuter) / 2, z]])).toEqual([
+        true, true, true,
+      ]);
+      // Above the floor the widened gap is open.
+      expect(solidAt(solid, layout, [[u, fold.shellInner - 0.02, layout.floor + 1]])).toEqual([false]);
+    });
+  });
+
+  it('opens flat with the thin walls meeting at the fold line', async () => {
+    const k = await loadKernel();
+    const { layout } = computeLayout(thick);
+    const flat = buildBifold(k, { ...layout, halfAngle: Math.PI / 2 });
+    try {
+      expect(flat.status()).toBe('NoError');
+      const pieces = flat.decompose();
+      expect(pieces.length).toBe(1);
+      pieces.forEach((p) => p.delete());
+    } finally {
+      flat.delete();
+    }
+  });
+});
+
+describe('tear-off brace', () => {
+  const braced: BifoldParams = { ...DEFAULT_PARAMS, brace: 1 };
+
+  it('is left out unless asked for', () => {
+    expect(computeLayout(DEFAULT_PARAMS).layout.brace).toBeNull();
+  });
+
+  it.each([
+    ['default', braced],
+    ['printed fully folded', { ...braced, printAngle: 0 }],
+    ['printed wide open', { ...braced, printAngle: 60 }],
+    ['one line thick', { ...braced, braceWall: 0.4 }],
+    ['thicker than a thin shell', { ...braced, outerWall: 0.4, braceWall: 1.6 }],
+    ['with square edges', { ...braced, cornerRadius: 0, edgeRadius: 0, bottomChamfer: 0 }],
+    ['on a thick shell', { ...braced, outerWall: 2.4, width: 107 }],
+  ] as const)('%s: is sound, holds its cards and prints without support', async (_name, params) => {
+    await withWallet(params, (solid, layout, k) => {
+      expectSoundSolid(solid, layout);
+      expectCardsFit(solid, layout, k);
+      expect(longestReach(solid, layout.height)).toBeLessThanOrEqual(widestSpan(params, layout) / 2 + 0.3);
+    });
+  });
+
+  it('closes the open V into a loop, at every height up to where the corners round over', async () => {
+    const open = await withWallet(DEFAULT_PARAMS, (solid, layout) => [5, 40, 70, layout.height - 2].map((z) => holesAt(solid, z)));
+    await withWallet(braced, (solid, layout) => {
+      const top = layout.brace!.top;
+      expect(top).toBeCloseTo(layout.height - layout.cornerRadius, 9);
+      expect([5, 40, 70].map((z) => holesAt(solid, z))).toEqual(open.slice(0, 3).map((n) => n + 1));
+      expect(holesAt(solid, layout.height - 2)).toBe(open[3]);
+      // One more loop through the solid than the wallet has without it.
+      expect(solid.genus()).toBe(1 - 2 + 1);
+      const [, corner] = braceLine(layout, layout.brace!);
+      expect(solid.windingNumber([[corner[0], 0, 0.5], [corner[0], 0, top - 0.5], [corner[0], 0, top + 0.5]])).toEqual([1, 1, 0]);
+    });
+  });
+
+  it('touches nothing but the end of each shell', async () => {
+    await withWallet(braced, (solid, layout) => {
+      const brace = layout.brace!;
+      const beyond = layout.length + 0.5;
+      const z = 30;
+      // Across the open edge, half a millimetre out: air everywhere except the tab.
+      const rs: number[] = [];
+      for (let r = layout.r0 + 0.2; r < layout.outer[1]; r += 0.4) rs.push(r);
+      const solidHere = solidAt(solid, layout, rs.map((r): [number, number, number] => [beyond, r, z]));
+      rs.forEach((r, i) => {
+        const distance = Math.abs(r - brace.tabR);
+        if (distance < brace.wall / 2 - 0.05) expect(solidHere[i], `r = ${r}`).toBe(true);
+        if (distance > brace.wall / 2 + 0.05) expect(solidHere[i], `r = ${r}`).toBe(false);
+      });
+      expect(solidHere.filter(Boolean).length).toBeGreaterThan(0);
+      // The web stands clear of the corner that sticks out farthest.
+      const [, corner] = braceLine(layout, brace);
+      const nearest = placer(layout)(layout.length, layout.r0)[0];
+      expect(corner[0] - brace.wall / 2 - nearest).toBeGreaterThanOrEqual(brace.gap - 1e-9);
+    });
+  });
+
+  it('is counted in the bed space the print needs', async () => {
+    await withWallet(braced, (solid, layout) => {
+      const box = solid.boundingBox();
+      const summary = summarize(braced, layout);
+      expect(box.max[0] - box.min[0]).toBeCloseTo(summary.printLength, 6);
+      expect(box.max[1] - box.min[1]).toBeCloseTo(summary.printDepth, 6);
+    });
   });
 });
 

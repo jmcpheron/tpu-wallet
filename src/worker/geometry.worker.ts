@@ -39,7 +39,8 @@ scope.onmessage = async (event: MessageEvent<BuildRequest>) => {
     let display = printMesh;
     let print: TriMesh | null = null;
     if (displayAngle !== undefined) {
-      const opened = buildBifold(kernel, { ...layout, halfAngle: (displayAngle * Math.PI) / 360 });
+      // The brace belongs to the print, not to the wallet: leave it out of the opened view.
+      const opened = buildBifold(kernel, { ...layout, halfAngle: (displayAngle * Math.PI) / 360, brace: null });
       try {
         display = meshOf(opened);
         print = printMesh;

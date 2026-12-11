@@ -35,6 +35,10 @@ export const PRESETS: readonly Preset[] = [
     cardGap: 1.8,
     width: 106,
   }),
+  preset('sturdy', 'Sturdy', 'A thicker shell for a firmer feel, kept thin round the fold so it still closes.', {
+    outerWall: 1.6,
+    width: 106,
+  }),
   preset('tall-notes', 'Tall notes', 'Extra height for euro, pound and other taller banknotes.', {
     height: 92,
     linerDrop: 5,

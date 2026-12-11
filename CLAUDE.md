@@ -19,5 +19,6 @@ Parametric print-in-place wallets for flexible filament, with a browser configur
 
 - All lengths are millimetres. The model is built in the pose it prints in: z up, standing on its bottom edge.
 - The wallet must print without supports. Anything printed over air has to be a bridge across a gap between two walls. `tests/geometry.test.ts` enforces this and that a real card fits every slot; extend those tests rather than weakening them. A hole in a wall (an ID window) is the hard case: its top must be open, a 45° slope, or a flat no wider than `idBridge`.
+- The tear-off brace exists only in the print pose. `layout.brace` is set to null for the opened-up preview, and nothing but the ends of the two shells may touch it.
 - Kernel objects (`Manifold`, `CrossSection`) hold WASM memory and must be deleted. In `bifold.ts` everything goes through the arena (`t(...)`).
 - Adding a parameter: add it to `BifoldParams` and `PARAM_DEFS` in `params.ts`, use it in `layout.ts`. The UI, URL state, CLI and 3MF metadata pick it up from the schema.

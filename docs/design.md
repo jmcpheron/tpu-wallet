@@ -46,6 +46,31 @@ Across that stretch the shell is free, and when the wallet opens it bows outward
 
 The radius of the fold is not a free parameter. It is set so that when the wallet is fully closed, the two inside faces sit `closeGap` apart: the liner's inner radius is the thickness of the card slot stack plus half that gap. The wallet is printed a few degrees more open than that (`printAngle`), which keeps the halves from fusing on the bed and costs nothing, because closing it the rest of the way is a tiny change in the hinge's curvature.
 
+### A thinner fold
+
+Neither wall has to be as thick round the fold as it is along the halves. **Fold thickness** is a cap on both: wherever the shell or the liner is thicker than that, it is thinned round the fold. At the defaults the cap equals the shell (1.2 mm) and nothing changes. Raise **Outer shell** to 2 mm and the wallet gets a firmer back while the part that bends stays at 1.2:
+
+![Cross-section 40 mm up, with a 2 mm shell and a brace](images/layer-brace.png)
+
+- The face that moves is always the one toward the bill gap. The outside of the shell and the inside of the liner stay where they were, so the wallet's size and the radius of the fold do not change, nothing shows from outside, and bills get a little more room exactly where they bend.
+- The walls stay thin for 8 mm along each half before thickening (**Thin stretch**), because the bending is not confined to the arc: the free stretch of shell beside it bows too.
+- They taper back to full thickness over 4 mm for every millimetre of difference, rather than stepping, so there is no corner for a crease to start from.
+
+The thickness changes along the wall, never up it, so none of this is an overhang. The floor of the bill gap is made deep enough to reach the walls where they are thinned.
+
+## The brace
+
+On the printer the two halves are joined only at the fold. Each is a tall flap of rubber, free at the open edge, and the taller the print gets the more a passing nozzle or a jerk of the bed can move it. The **Tear-off brace** is the picture above's line across the open end: a web, 0.8 mm thick, that ties the two open edges together and turns the V into a closed triangle.
+
+- It joins the wallet in two places only: a short tab out of the end of each shell. Everywhere else it stands at least 1.5 mm clear of the open edges it passes.
+- It joins the shell because the shell is the tallest wall. The brace runs from the bed to where the shell's top corner starts to round over.
+- It is a plain vertical wall standing on the bed. Nothing about it is printed over air.
+- It is in the print pose only. The opened-up preview and the dimensions leave it out.
+
+Closing the loop also changes how the layer is drawn. With the mouth open, the slicer finishes one half and jumps to the other; in Bambu Studio 2.9 at the default sizes that is about 0.8 jumps a layer straight across the widest part of the opening. With the brace the outer wall is one unbroken loop round the whole print, and that falls to 0.06 a layer.
+
+To remove it, snip the web down the middle, fold each flap outward and trim it off flush with the shell.
+
 ## The ID window
 
 The front slot on one half can be turned into an ID holder. Its wall is taller than the other slot walls, so only a few millimetres of the card stand above it, and windows are cut through it.
@@ -99,7 +124,7 @@ Each half is modelled in its own straight frame:
 - A wall's outline is its silhouette: a rectangle with the corner treatments, minus the thumb notch for slot walls.
 - A gap's filler is that same silhouette minus the cavity. For a card slot the cavity is the card's rectangle, open at the top. For the bill compartment it is the liner's outline shrunk by the seam width, which is what makes the seam follow the rounded corner at constant thickness.
 
-The sheets for one half are unioned in the straight frame, the vertical edges are rounded off, and only then is the half tilted into the print pose. The other half is its mirror image. Two extruded arcs complete the fold.
+The sheets for one half are unioned in the straight frame, the vertical edges are rounded off, and only then is the half tilted into the print pose. The other half is its mirror image. Two extruded arcs complete the fold. A wall that is thinner round the fold is still one plain sheet at the thin size, from fold to open edge, with a second piece laid against it past the taper; that way the faces the arcs join are written, not computed.
 
 ### Exactness
 
@@ -117,6 +142,8 @@ Solids that share a face only merge cleanly if the face really is shared. Two th
 - Probe points along the path of a folded bill are all in open air.
 - Layer by layer, anything not supported by the layer below (allowing a 45° lean) is narrower than the gap it sits in. That is the "prints without support" claim, stated as a test.
 - Layer by layer, nothing is farther from support than half the widest bridge allowed, measured through the plastic of that layer. This is the check that sees a window: the first one measures the narrow way across a thin wall and would pass a bridge of any length.
+- With walls thicker than the fold: both are thin round the fold and whole again past the taper, the bill path is still clear, and the floor still reaches both walls where they are thin.
+- With the brace: each layer gains exactly one hole (the V has become a loop) up to the height the brace stops at, and half a millimetre out from the open edge there is plastic at the tab and nowhere else.
 - For each ID window: the frame overlaps the card's sides and bottom, the parts meant to show are open, and the parts meant to be hidden (the address, the name, the face between the eyes) are covered.
 
 For a quick look at what a change did, `npm run inspect` writes cross-sections like the ones on this page.

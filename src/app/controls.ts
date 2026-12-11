@@ -21,9 +21,10 @@ const GROUP_NOTES: Record<string, string> = {
   Cards: 'Slots load from the top and fan out like a leather wallet.',
   'ID window': 'Show an ID through the front slot on one side. Sized for a California licence.',
   Cash: 'Bills sit between the outer shell and the liner.',
-  Fold: 'How it sits on the print bed, and how tightly it closes.',
+  Fold: 'How it sits on the print bed, how tightly it closes, and how easily it bends.',
   Walls: 'Keep these to multiples of your line width.',
   Edges: 'Rounding where the wallet meets your hand.',
+  Printing: 'Extras that are there for the printer and come off afterwards.',
 };
 
 /** Builds the parameter form from the schema and keeps it in step with the store. */
@@ -73,7 +74,7 @@ export class Controls {
 
   private buildGroup(group: string): HTMLElement {
     const details = el('details', 'group');
-    details.open = ['Size', 'Cards', 'ID window', 'Cash'].includes(group);
+    details.open = ['Size', 'Cards', 'ID window', 'Cash', 'Printing'].includes(group);
     const summary = el('summary');
     summary.append(el('span', 'group-title', group), el('span', 'group-note', GROUP_NOTES[group] ?? ''));
     details.append(summary);

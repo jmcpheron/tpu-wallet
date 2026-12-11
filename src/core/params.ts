@@ -53,6 +53,12 @@ export interface BifoldParams {
   // Fold
   closeGap: number;
   printAngle: number;
+  foldWall: number;
+  foldReach: number;
+
+  // Printing aids
+  brace: number;
+  braceWall: number;
 
   // Edges
   cornerRadius: number;
@@ -81,7 +87,7 @@ export interface ParamDef {
   showIf?: (params: BifoldParams) => boolean;
 }
 
-export const PARAM_GROUPS = ['Size', 'Cards', 'ID window', 'Cash', 'Fold', 'Walls', 'Edges'] as const;
+export const PARAM_GROUPS = ['Size', 'Cards', 'ID window', 'Cash', 'Fold', 'Walls', 'Edges', 'Printing'] as const;
 
 /** Values of `idWindow`. */
 export const ID_WINDOW = { off: 0, full: 1, photoName: 2, photo: 3, mask: 4, cowl: 5 } as const;
@@ -90,6 +96,8 @@ const idOn = (p: BifoldParams) => p.idWindow !== ID_WINDOW.off;
 const idPhoto = (p: BifoldParams) => p.idWindow >= ID_WINDOW.photoName;
 const idMasked = (p: BifoldParams) => p.idWindow >= ID_WINDOW.mask;
 const idNamed = (p: BifoldParams) => p.idWindow === ID_WINDOW.photoName;
+const foldThinned = (p: BifoldParams) => p.foldWall < Math.max(p.outerWall, p.linerWall) - 1e-9;
+const braced = (p: BifoldParams) => p.brace !== 0;
 
 export const PARAM_DEFS: readonly ParamDef[] = [
   // --- Size -----------------------------------------------------------------
@@ -255,12 +263,22 @@ export const PARAM_DEFS: readonly ParamDef[] = [
     min: 0.6, max: 5, step: 0.1, default: 1.0,
     help: 'Space left between the two inside faces when the wallet is fully closed. Sets the radius of the fold.',
   },
+  {
+    key: 'foldWall', label: 'Fold thickness', group: 'Fold', unit: 'mm',
+    min: 0.4, max: 2.4, step: 0.05, default: 1.2,
+    help: 'The thickest the shell and liner are allowed to be round the fold. Raise Outer shell above this for a firmer wallet that still folds easily, or lower this for a softer fold.',
+  },
+  {
+    key: 'foldReach', label: 'Thin stretch', group: 'Fold', unit: 'mm',
+    min: 0, max: 30, step: 0.5, default: 8, advanced: true, showIf: foldThinned,
+    help: 'How far along each half from the fold the walls stay at the fold thickness before tapering up to full thickness.',
+  },
 
   // --- Walls ----------------------------------------------------------------
   {
     key: 'outerWall', label: 'Outer shell', group: 'Walls', unit: 'mm',
     min: 0.4, max: 2.4, step: 0.05, default: 1.2,
-    help: 'Thickness of the outside wall. Use a multiple of your line width: 1.2 mm is three 0.4 mm lines.',
+    help: 'Thickness of the outside wall. Use a multiple of your line width: 1.2 mm is three 0.4 mm lines. Past 1.6 mm, set wall loops to 3 in your slicer so it still prints solid. The fold stays at Fold thickness.',
   },
   {
     key: 'linerWall', label: 'Liner', group: 'Walls', unit: 'mm',
@@ -298,6 +316,18 @@ export const PARAM_DEFS: readonly ParamDef[] = [
     key: 'edgeRadius', label: 'Edge rounding', group: 'Edges', unit: 'mm',
     min: 0, max: 2.5, step: 0.1, default: 1.5, advanced: true,
     help: 'Rounding of the long vertical edges at the open end, where the wallet meets your hand.',
+  },
+
+  // --- Printing -------------------------------------------------------------
+  {
+    key: 'brace', label: 'Tear-off brace', group: 'Printing', unit: '',
+    min: 0, max: 1, step: 1, default: 0, integer: true, options: ['Off', 'On'],
+    help: 'A thin web printed across the open edges, joining the two halves into a closed triangle so they cannot sway as the print gets tall. Cut it off afterwards.',
+  },
+  {
+    key: 'braceWall', label: 'Brace thickness', group: 'Printing', unit: 'mm',
+    min: 0.4, max: 1.6, step: 0.05, default: 0.8, advanced: true, showIf: braced,
+    help: 'Thickness of the brace. Two lines (0.8 mm) lets the slicer run one unbroken wall round the whole print; one line is easier to cut away.',
   },
 ];
 

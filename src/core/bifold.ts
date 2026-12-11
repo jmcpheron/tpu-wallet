@@ -4,7 +4,9 @@
  * The wallet prints standing on its bottom edge, folded almost shut, so every
  * wall is vertical and every compartment is a gap that opens upward. Seen from
  * above it is a narrow V: two straight halves joined by a hinge of two
- * concentric arcs (shell outside, liner inside).
+ * concentric arcs (shell outside, liner inside). Round the fold, and for a
+ * short stretch either side, those two walls can be thinner than they are
+ * along the halves.
  *
  * Each half is a stack of layers through its thickness, and every layer is a
  * flat sheet whose outline is drawn in the (u, z) plane and then given a
@@ -22,7 +24,7 @@
  */
 
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
-import { placer, type BifoldLayout, type PocketLayout } from './layout.ts';
+import { braceLine, placer, type BifoldLayout, type BraceLayout, type PocketLayout } from './layout.ts';
 
 type Pt = [number, number];
 
@@ -100,13 +102,43 @@ function build(kernel: ManifoldToplevel, lay: BifoldLayout, arena: Arena): Manif
   let plainFront: Manifold[] = [];
   let idFront: Manifold[] = [];
 
+  /**
+   * A wall that is thin from the fold to `thinEnd` and tapers to full thickness
+   * by `fullFrom`. One face stays put at `keep`; the other is at `thin` near
+   * the fold and at `full` along the rest of the half.
+   *
+   * The thin wall runs the whole length as one plain sheet, so the faces the
+   * hinge arcs join on to are written exactly. What makes it thicker is a
+   * second piece laid against it.
+   */
+  const foldedWall = (outline: CrossSection, keep: number, full: number, thin: number, fullFrom: number): Manifold[] => {
+    if (thin === full) return [sheet(outline, Math.min(keep, full), Math.max(keep, full))];
+    const dir = Math.sign(keep - full);
+    const lapped = thin + dir * OVERLAP;
+    const slab = sheet(outline, Math.min(full, lapped), Math.max(full, lapped));
+    // The taper, drawn in (u, r) and run on a little past both of its ends.
+    const slope = (fullFrom - lay.fold.thinEnd) / (full - thin);
+    const from: Pt = [lay.fold.thinEnd + dir * MARGIN * slope, thin + dir * MARGIN];
+    const region = shape(ccw([
+      [fullFrom, full - dir * MARGIN],
+      [L + MARGIN, full - dir * MARGIN],
+      [L + MARGIN, from[1]],
+      from,
+      [fullFrom, full],
+    ]));
+    const prism = t(t(region.extrude(H + 2 * MARGIN)).translate([0, 0, -MARGIN]));
+    return [sheet(outline, Math.min(keep, thin), Math.max(keep, thin)), t(slab.intersect(prism))];
+  };
+
   const shellOutline = shape(silhouette(0, L, H, lay.cornerRadius, 0, lay.chamfer));
-  parts.push(sheet(shellOutline, lay.outer[0], lay.outer[1]));
+  parts.push(...foldedWall(shellOutline, lay.outer[1], lay.outer[0], lay.fold.shellInner, lay.fold.shellFull));
 
   const linerOutline = shape(silhouette(0, L, HL, lay.cornerRadius, 0, lay.chamfer));
-  parts.push(sheet(linerOutline, lay.liner[0], lay.liner[1]));
+  parts.push(...foldedWall(linerOutline, lay.liner[0], lay.liner[1], lay.fold.linerOuter, lay.fold.linerFull));
 
-  parts.push(sheet(billFrame(lay, linerOutline, shape, box, t), lay.liner[1] - OVERLAP, lay.outer[0] + OVERLAP));
+  // The floor and seam of the bill gap reach to the walls wherever they are
+  // thinned, and are simply buried in them where they are not.
+  parts.push(sheet(billFrame(lay, linerOutline, shape, box, t), lay.fold.linerOuter - OVERLAP, lay.fold.shellInner + OVERLAP));
 
   const [cardStart, cardEnd] = lay.cardSpan;
   const slotWall = (top: number, notchDepth = lay.notch?.depth ?? 0): CrossSection => {
@@ -194,11 +226,34 @@ function build(kernel: ManifoldToplevel, lay: BifoldLayout, arena: Arena): Manif
   if (lay.halfAngle < Math.PI / 2 - 1e-6) {
     const hingeBand = (rIn: number, rOut: number, height: number): Manifold =>
       t(shape(hingeOutline(lay.halfAngle, rIn, rOut, place)).extrude(height));
-    solids.push(hingeBand(lay.outer[0], lay.outer[1], H));
-    solids.push(hingeBand(lay.liner[0], lay.liner[1], HL));
+    solids.push(hingeBand(lay.fold.shellInner, lay.outer[1], H));
+    solids.push(hingeBand(lay.liner[0], lay.fold.linerOuter, HL));
+    if (lay.brace) solids.push(t(braceOutline(lay.brace).extrude(lay.brace.top)));
   }
 
   return M.union(solids);
+
+  /**
+   * The brace as drawn on the bed: a short tab out of the end of each shell,
+   * and a straight web between the two tabs, standing clear of the open edges.
+   */
+  function braceOutline(brace: BraceLayout): CrossSection {
+    const [start, corner] = braceLine(lay, brace);
+    const line: Pt[] = [start, corner, [corner[0], -corner[1]], [start[0], -start[1]]];
+    const half = brace.wall / 2;
+    const pieces: CrossSection[] = [];
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [ax, ay] = line[i]!;
+      const [bx, by] = line[i + 1]!;
+      const len = Math.hypot(bx - ax, by - ay);
+      const nx = (-(by - ay) / len) * half;
+      const ny = ((bx - ax) / len) * half;
+      pieces.push(shape(ccw([[ax - nx, ay - ny], [bx - nx, by - ny], [bx + nx, by + ny], [ax + nx, ay + ny]])));
+    }
+    // Round the two corners, so the web and the tabs meet at full thickness.
+    for (const [x, y] of [line[1]!, line[2]!]) pieces.push(t(t(CS.circle(half, 16)).translate([x, y])));
+    return t(CS.union(pieces));
+  }
 
   function edgeCutter(u: number, r: number, su: 1 | -1, sr: 1 | -1, radius: number): CrossSection {
     const cu = u - su * radius;

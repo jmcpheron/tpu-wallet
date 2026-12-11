@@ -120,7 +120,7 @@ function refresh(): void {
 function displayLayout(result: BuildResult): BifoldLayout {
   const { layout } = computeLayout(result.job.params);
   const angle = result.job.displayAngle;
-  return angle === undefined ? layout : { ...layout, halfAngle: (angle * Math.PI) / 360 };
+  return angle === undefined ? layout : { ...layout, halfAngle: (angle * Math.PI) / 360, brace: null };
 }
 
 function renderIssues(issues: Issue[]): void {

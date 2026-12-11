@@ -28,6 +28,13 @@ The front slot on one side can be cut away to show an ID. The positions are set 
 
 The card in the preview is a made-up sample, drawn so you can see what each window shows and hides. [docs/design.md](docs/design.md#the-id-window) explains how a window in a wall that prints standing up stays printable.
 
+## A firmer shell, and a brace for the printer
+
+![A slice through the print: a 2 mm shell thinned round the fold, and a web across the open end](docs/images/layer-brace.png)
+
+- **Outer shell** can go up to 2.4 mm without the wallet getting harder to fold. **Fold thickness** caps the walls round the fold, 1.2 mm by default, and they taper back to full thickness a little way along each half. The Sturdy preset is a 1.6 mm shell set up this way.
+- **Tear-off brace** prints a thin web across the open edges, the line at the right of the picture. It ties the two halves into a closed triangle so they cannot sway as the print gets tall, and you snip it off afterwards.
+
 ## The idea
 
 A flexible wallet does not need to be printed flat and folded, or printed in parts and glued. It can be printed standing on its bottom edge, already folded, so that every wall is vertical and every compartment is simply a gap between two walls that happens to open at the top.
@@ -45,9 +52,10 @@ This is a new project. What has been checked so far:
 - The generator is covered by tests that build real solids and prove, for the presets and for a sweep of random parameter sets, that the result is one watertight piece, that a real card fits every slot and rests on a floor, that a folded bill has a clear path, and that nothing needs support.
 - The default wallet slices cleanly in Bambu Studio 2.9 as walls only: 400 layers at 0.2 mm, no sparse infill, no supports, and bridges only at the two places the design intends.
 - The ID windows slice without supports too. The slicer marks the flat top of each window as one layer of overhanging wall, and nothing else.
+- A thicker shell with the fold kept thin, and the tear-off brace, slice cleanly as well. With the brace the slicer's jumps across the open mouth drop from about 0.8 a layer to 0.06.
 - The ID window positions were measured from the sample image the California DMV published for the licence design issued from October 2025, not from a card in hand.
 
-What has **not** been done yet is a print of the generated file, with or without an ID window. The default dimensions come from an existing printed TPU wallet of the same layout (105 × 80 mm folded) and from general print-in-place practice, but the gaps in particular will want tuning for your printer and filament. If you print one, the results are worth an issue.
+The default wallet has been printed once. It worked; the walls felt thinner than expected, and the two halves started to sway as the print got tall. The Sturdy preset, **Fold thickness** and the **Tear-off brace** are the answer to that, and along with the ID windows they have **not** been printed yet. The default dimensions come from an existing printed TPU wallet of the same layout (105 × 80 mm folded) and from general print-in-place practice, but the gaps in particular will want tuning for your printer and filament. If you print one, the results are worth an issue.
 
 ## Using it
 
@@ -76,7 +84,7 @@ Parameter names and ranges are in [`src/core/params.ts`](src/core/params.ts).
 
 ## Printing
 
-Print it in the orientation it loads in, standing on its bottom edge, in roughly 95A TPU with 0.2 mm layers. No supports, no brim. Since every wall is two or three lines thick, infill settings do nothing. [docs/printing.md](docs/printing.md) has the details and a table of what to adjust when something comes out too tight or too loose.
+Print it in the orientation it loads in, standing on its bottom edge, in roughly 95A TPU with 0.2 mm layers. No supports, no brim. Since every wall is two or three lines thick, infill settings do nothing. If the halves sway toward the top of the print, turn on the tear-off brace. [docs/printing.md](docs/printing.md) has the details and a table of what to adjust when something comes out too tight or too loose.
 
 ## How the project is laid out
 
