@@ -6,6 +6,8 @@
  * lengths are millimetres, angles are degrees.
  */
 
+import { defineSchema, type ParamDef as SchemaParamDef } from './schema.ts';
+
 export interface BifoldParams {
   // Overall size (folded)
   width: number;
@@ -67,25 +69,7 @@ export interface BifoldParams {
 }
 
 export type ParamKey = keyof BifoldParams;
-
-export interface ParamDef {
-  key: ParamKey;
-  label: string;
-  group: string;
-  unit: 'mm' | '°' | '';
-  min: number;
-  max: number;
-  step: number;
-  default: number;
-  help: string;
-  integer?: boolean;
-  /** Names for the values of a whole-number choice, in order from `min`. */
-  options?: readonly string[];
-  /** Hidden behind the "fine tuning" disclosure in the UI. */
-  advanced?: boolean;
-  /** When given, the UI only offers this parameter while it has an effect. */
-  showIf?: (params: BifoldParams) => boolean;
-}
+export type ParamDef = SchemaParamDef<BifoldParams>;
 
 export const PARAM_GROUPS = ['Size', 'Cards', 'ID window', 'Cash', 'Fold', 'Walls', 'Edges', 'Printing'] as const;
 
@@ -331,16 +315,12 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   },
 ];
 
-export const DEFAULT_PARAMS: BifoldParams = Object.fromEntries(
-  PARAM_DEFS.map((d) => [d.key, d.default]),
-) as unknown as BifoldParams;
+export const BIFOLD_SCHEMA = defineSchema<BifoldParams>(PARAM_DEFS, PARAM_GROUPS);
 
-const DEF_BY_KEY = new Map(PARAM_DEFS.map((d) => [d.key, d]));
+export const DEFAULT_PARAMS: BifoldParams = BIFOLD_SCHEMA.defaults;
 
 export function paramDef(key: ParamKey): ParamDef {
-  const def = DEF_BY_KEY.get(key);
-  if (!def) throw new Error(`Unknown parameter: ${key}`);
-  return def;
+  return BIFOLD_SCHEMA.def(key);
 }
 
 /**
@@ -349,24 +329,10 @@ export function paramDef(key: ParamKey): ParamDef {
  * is safe to call on URL input.
  */
 export function normalizeParams(input: object = {}): BifoldParams {
-  const source = input as Record<string, unknown>;
-  const out = { ...DEFAULT_PARAMS };
-  for (const def of PARAM_DEFS) {
-    const raw = source[def.key];
-    const n = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
-    if (typeof n !== 'number' || !Number.isFinite(n)) continue;
-    let v = Math.min(def.max, Math.max(def.min, n));
-    if (def.integer) v = Math.round(v);
-    out[def.key] = v;
-  }
-  return out;
+  return BIFOLD_SCHEMA.normalize(input);
 }
 
 /** Only the values that differ from the defaults, for compact URLs and files. */
 export function diffFromDefaults(params: BifoldParams): Partial<BifoldParams> {
-  const out: Partial<BifoldParams> = {};
-  for (const def of PARAM_DEFS) {
-    if (Math.abs(params[def.key] - def.default) > 1e-9) out[def.key] = params[def.key];
-  }
-  return out;
+  return BIFOLD_SCHEMA.diff(params);
 }

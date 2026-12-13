@@ -1,6 +1,8 @@
 import {
+  BIFOLD_SCHEMA,
   PRESETS,
   computeLayout,
+  sameParams,
   summarize,
   toStl,
   toThreeMf,
@@ -9,9 +11,11 @@ import {
   type Issue,
   type SolidStats,
 } from '../core/index.ts';
+import type { BifoldJob } from '../worker/protocol.ts';
 import { Controls } from './controls.ts';
 import { GeometryClient, type BuildResult } from './geometry-client.ts';
-import { DesignStore, sameParams } from './state.ts';
+import { $, mountColourPicker, save } from './shared.ts';
+import { DesignStore } from './state.ts';
 import { Viewer } from './viewer.ts';
 
 type Pose = 'printed' | 'open';
@@ -19,40 +23,24 @@ type Pose = 'printed' | 'open';
 /** How far the "opened up" preview spreads the halves, in degrees. */
 const OPEN_ANGLE = 116;
 
-interface Filament {
-  id: string;
-  name: string;
-  hex: string;
-  /** Below 1 the preview draws the wallet as translucent filament. */
-  opacity?: number;
-  /** CSS background for the picker, when a flat colour would not read. */
-  swatch?: string;
-}
-
-const COLOURS: Filament[] = [
-  { id: 'gray', name: 'Gray', hex: '#8a8e93' },
-  { id: 'neon-green', name: 'Neon green', hex: '#63e62c' },
-  { id: 'powder-blue', name: 'Powder blue', hex: '#a6c9e6' },
-  {
-    id: 'clear',
-    name: 'Clear',
-    hex: '#e6edf0',
-    opacity: 0.34,
-    swatch: 'repeating-conic-gradient(#c3cace 0% 25%, #ffffff 0% 50%) 50% / 10px 10px',
-  },
-  { id: 'pink', name: 'Pink', hex: '#f48cb4' },
-];
-const COLOUR_KEY = 'tpu-wallet.colour';
-
-const $ = <T extends HTMLElement>(id: string): T => {
-  const node = document.getElementById(id);
-  if (!node) throw new Error(`Missing #${id}`);
-  return node as T;
+const GROUP_NOTES: Record<string, string> = {
+  Size: 'Measured with the wallet closed.',
+  Cards: 'Slots load from the top and fan out like a leather wallet.',
+  'ID window': 'Show an ID through the front slot on one side. Sized for a California licence.',
+  Cash: 'Bills sit between the outer shell and the liner.',
+  Fold: 'How it sits on the print bed, how tightly it closes, and how easily it bends.',
+  Walls: 'Keep these to multiples of your line width.',
+  Edges: 'Rounding where the wallet meets your hand.',
+  Printing: 'Extras that are there for the printer and come off afterwards.',
 };
 
-const store = new DesignStore();
+const store = new DesignStore(BIFOLD_SCHEMA);
 const viewer = new Viewer($<HTMLCanvasElement>('view'));
-const controls = new Controls($<HTMLFormElement>('controls'), store);
+const controls = new Controls($<HTMLFormElement>('controls'), store, {
+  schema: BIFOLD_SCHEMA,
+  notes: GROUP_NOTES,
+  open: ['Size', 'Cards', 'ID window', 'Cash', 'Printing'],
+});
 
 const issuesBox = $('issues');
 const loading = $('loading');
@@ -64,12 +52,12 @@ const downloadStl = $<HTMLButtonElement>('download-stl');
 
 let pose: Pose = 'printed';
 let showContents = true;
-let latest: BuildResult | null = null;
+let latest: BuildResult<BifoldJob> | null = null;
 let busy = false;
 let invalid = false;
 let reframe = false;
 
-const client = new GeometryClient({
+const client = new GeometryClient<BifoldJob>({
   onReady: () => {
     loading.textContent = 'Shaping the wallet…';
   },
@@ -112,12 +100,12 @@ function refresh(): void {
     client.cancelWaiting();
     // Nothing is coming, so do not leave "loading" up over an empty stage.
     if (!latest) loading.hidden = true;
-  } else client.request({ params, displayAngle: pose === 'open' ? OPEN_ANGLE : undefined });
+  } else client.request({ model: 'bifold', params, displayAngle: pose === 'open' ? OPEN_ANGLE : undefined });
   updateActions();
 }
 
 /** The layout the preview mesh was built from, for placing cards and cash in it. */
-function displayLayout(result: BuildResult): BifoldLayout {
+function displayLayout(result: BuildResult<BifoldJob>): BifoldLayout {
   const { layout } = computeLayout(result.job.params);
   const angle = result.job.displayAngle;
   return angle === undefined ? layout : { ...layout, halfAngle: (angle * Math.PI) / 360, brace: null };
@@ -236,31 +224,7 @@ function applyCut(): void {
 }
 cut.addEventListener('input', applyCut);
 
-/** The page's accent follows the filament; styles.css holds the palettes. */
-function applyColour(colour: Filament): void {
-  viewer.setColor(colour.hex, colour.opacity);
-  document.documentElement.dataset.filament = colour.id;
-}
-
-const colourBox = $('colours');
-const savedColour = localStorage.getItem(COLOUR_KEY);
-const startColour = COLOURS.find((c) => c.id === savedColour) ?? COLOURS[0]!;
-for (const colour of COLOURS) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.setAttribute('role', 'radio');
-  button.setAttribute('aria-label', colour.name);
-  button.title = colour.name;
-  button.style.setProperty('--swatch', colour.swatch ?? colour.hex);
-  button.setAttribute('aria-checked', String(colour === startColour));
-  button.addEventListener('click', () => {
-    for (const other of colourBox.children) other.setAttribute('aria-checked', String(other === button));
-    applyColour(colour);
-    localStorage.setItem(COLOUR_KEY, colour.id);
-  });
-  colourBox.append(button);
-}
-applyColour(startColour);
+mountColourPicker($('colours'), viewer);
 
 // --- Panel footer -----------------------------------------------------------
 
@@ -282,17 +246,6 @@ if (repoUrl) {
 function fileStem(params: BifoldParams): string {
   const name = activePreset()?.id ?? 'custom';
   return `tpu-wallet-${name}-${params.width}x${params.height}`;
-}
-
-function save(bytes: Uint8Array, name: string, type: string): void {
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 download3mf.addEventListener('click', () => {

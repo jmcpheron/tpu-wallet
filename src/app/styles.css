@@ -186,6 +186,28 @@ button {
   padding: 22px 22px 16px;
 }
 
+/* Switches between the models, each of which is a page of its own. */
+.models {
+  display: inline-flex;
+  gap: 2px;
+  margin: 0 0 14px -3px;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.models a {
+  padding: 3px 12px;
+  border-radius: 5px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.models a[aria-current='page'] {
+  background: var(--ink);
+  color: var(--panel);
+}
+
 .masthead h1 {
   margin: 0 0 6px;
   font-size: 21px;
@@ -581,6 +603,29 @@ input[type='checkbox'] {
   text-wrap: pretty;
 }
 
+/* Live numbers with the rule each one comes from. */
+.maths {
+  margin: 10px 0 2px;
+}
+
+.maths dt {
+  margin-top: 10px;
+  color: var(--ink-2);
+}
+
+.maths dd {
+  margin: 2px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.maths dd small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  text-wrap: pretty;
+}
+
 .colophon {
   display: flex;
   flex-wrap: wrap;
@@ -755,6 +800,15 @@ input[type='checkbox'] {
 
 .cutaway label {
   color: var(--ink-2);
+}
+
+/* A second bar stacked on the first. */
+.cutaway.raised {
+  bottom: 56px;
+}
+
+.cutaway.raised {
+  grid-template-columns: auto minmax(120px, 220px) 10ch;
 }
 
 .cutaway input {

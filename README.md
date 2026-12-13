@@ -35,6 +35,18 @@ The card in the preview is a made-up sample, drawn so you can see what each wind
 - **Outer shell** can go up to 2.4 mm without the wallet getting harder to fold. **Fold thickness** caps the walls round the fold, 1.2 mm by default, and they taper back to full thickness a little way along each half. The Sturdy preset is a 1.6 mm shell set up this way.
 - **Tear-off brace** prints a thin web across the open edges, the line at the right of the picture. It ties the two halves into a closed triangle so they cannot sway as the print gets tall, and you snip it off afterwards.
 
+## A second model: the pleated pot
+
+![The pot configurator: a faceted planter made of triangles](docs/images/pot-app.jpg)
+
+The same core also makes a small planter whose wall is a circular accordion of triangles, to try the wallet's fold on a shape that bends in many places at once. It is on its own page of the configurator, under **Pot**.
+
+- Every panel is a flat triangle leaning no more than 45°, so it prints standing on its base with no supports.
+- Panels are thick and the fold lines between them thin. Stiffness goes with thickness cubed, so at the defaults a crease bends eight times as easily as a panel.
+- A **Press** slider squashes the preview and reports how much the rings would have to stretch to get there, which is why this shape works in TPU and not in paper.
+
+It has **not** been printed yet. [docs/pot.md](docs/pot.md) explains the geometry.
+
 ## The idea
 
 A flexible wallet does not need to be printed flat and folded, or printed in parts and glued. It can be printed standing on its bottom edge, already folded, so that every wall is vertical and every compartment is simply a gap between two walls that happens to open at the top.
@@ -78,9 +90,10 @@ The preview has two poses. *As printed* is exactly what is in the file. *Opened 
 npm run generate                              # the default wallet, 3MF and STL, into out/
 npm run generate -- --preset all              # every preset
 npm run generate -- width=110 pocketsPerSide=3 cardGap=1.2
+npm run generate -- --model pot --preset all  # every pot
 ```
 
-Parameter names and ranges are in [`src/core/params.ts`](src/core/params.ts).
+Parameter names and ranges are in [`src/core/params.ts`](src/core/params.ts), and in [`src/core/pot/params.ts`](src/core/pot/params.ts) for the pot.
 
 ## Printing
 
@@ -89,15 +102,17 @@ Print it in the orientation it loads in, standing on its bottom edge, in roughly
 ## How the project is laid out
 
 ```
-src/core/      The model. Pure TypeScript, no browser APIs.
-  params.ts      Parameter schema: the single source for the UI, URLs, CLI and file metadata
+src/core/      The models. Pure TypeScript, no browser APIs.
+  schema.ts      What a parameter schema is, for any model
+  params.ts      The wallet's schema: the single source for the UI, URLs, CLI and file metadata
   layout.ts      Parameters -> dimensions, plus validation
   idwindow.ts    The ID window: outlines of what is cut from the front wall
   bifold.ts      Dimensions -> solid
   contents.ts    Where cards and cash sit, for the preview and the fit tests
+  pot/           The pleated pot: its own params, layout and builder
   export/        STL and 3MF writers
 src/worker/    Runs the CAD kernel off the main thread
-src/app/       The configurator: controls, 3D preview, downloads
+src/app/       The configurator: controls, 3D preview, downloads. One page per model
 scripts/       generate.ts (CLI) and inspect.ts (cross-section images for development)
 tests/         Vitest suite; builds real geometry
 docs/          Design notes and the printing guide
@@ -122,6 +137,7 @@ The build uses relative paths, so `dist/` works from any URL.
 ## Where this could go
 
 - Other layouts built on the same core: a card sleeve, a trifold, a coin pocket.
+- More folding shapes after the pot: a twisting version, a squeeze-open coin purse, a bag.
 - ID window positions for other states and countries, and for the vertical licences issued to under-21s.
 - Asymmetric halves, with a different slot arrangement on each side.
 - Embossed text or a pattern on the outside.

@@ -1,14 +1,8 @@
-import type { BifoldParams, SolidStats, TriMesh } from '../core/index.ts';
-import type { BuildRequest, WorkerResponse } from '../worker/protocol.ts';
+import type { SolidStats, TriMesh } from '../core/index.ts';
+import type { BuildJob, BuildRequest, WorkerResponse } from '../worker/protocol.ts';
 
-export interface BuildJob {
-  params: BifoldParams;
-  /** Preview the wallet opened to this angle, in degrees. Omit to show it as printed. */
-  displayAngle?: number;
-}
-
-export interface BuildResult {
-  job: BuildJob;
+export interface BuildResult<J extends BuildJob> {
+  job: J;
   /** Mesh to draw. */
   display: TriMesh;
   /** Mesh to export: always the print pose. */
@@ -17,9 +11,9 @@ export interface BuildResult {
   ms: number;
 }
 
-interface Handlers {
+interface Handlers<J extends BuildJob> {
   onReady(): void;
-  onBuilt(result: BuildResult): void;
+  onBuilt(result: BuildResult<J>): void;
   onFailed(message: string): void;
   onBusy(busy: boolean): void;
 }
@@ -29,13 +23,13 @@ interface Handlers {
  * changes while one is running, the newest job waits and anything in between
  * is dropped, so a fast drag never queues up stale work.
  */
-export class GeometryClient {
+export class GeometryClient<J extends BuildJob> {
   private readonly worker: Worker;
   private nextId = 1;
-  private running: { id: number; job: BuildJob } | null = null;
-  private waiting: BuildJob | null = null;
+  private running: { id: number; job: J } | null = null;
+  private waiting: J | null = null;
 
-  constructor(private readonly handlers: Handlers) {
+  constructor(private readonly handlers: Handlers<J>) {
     this.worker = new Worker(new URL('../worker/geometry.worker.ts', import.meta.url), { type: 'module' });
     this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => this.receive(event.data);
     this.worker.onerror = (event) => {
@@ -46,7 +40,7 @@ export class GeometryClient {
     };
   }
 
-  request(job: BuildJob): void {
+  request(job: J): void {
     if (this.running) {
       this.waiting = job;
       return;
@@ -59,7 +53,7 @@ export class GeometryClient {
     this.waiting = null;
   }
 
-  private start(job: BuildJob): void {
+  private start(job: J): void {
     const id = this.nextId++;
     this.running = { id, job };
     this.handlers.onBusy(true);
