@@ -152,4 +152,6 @@ For a quick look at what a change did, `npm run inspect` writes cross-sections l
 
 **A parameter.** Add it to `BifoldParams` and `PARAM_DEFS` in `params.ts`, then use it in `layout.ts`. The form, URL state, CLI and 3MF metadata all read the schema.
 
-**A new wallet layout.** The reusable pieces are the sheet-in-`(u, z)` approach, the placement function and the fit tests. A second model would get its own params, layout and builder alongside the bifold's, and the app would grow a model picker.
+**A new wallet layout.** The reusable pieces are the sheet-in-`(u, z)` approach, the placement function and the fit tests.
+
+**A new model.** It gets its own params, layout and builder in a folder of `src/core/`, a page of its own in the app, and a branch in the worker. The schema, controls, store, viewer and exporters are shared. The pleated pot in `src/core/pot/` is the example; [pot.md](pot.md) describes it.

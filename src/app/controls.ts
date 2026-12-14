@@ -1,42 +1,39 @@
-import {
-  DEFAULT_PARAMS,
-  PARAM_DEFS,
-  PARAM_GROUPS,
-  type BifoldParams,
-  type Issue,
-  type ParamDef,
-  type ParamKey,
-} from '../core/index.ts';
+import type { Schema, SchemaIssue, SchemaParamDef } from '../core/index.ts';
 import type { DesignStore } from './state.ts';
 
-interface Field {
-  def: ParamDef;
+type Numbers<P> = { [K in keyof P]: number };
+
+interface Field<P> {
+  def: SchemaParamDef<P>;
   row: HTMLElement;
   /** Push a value from the store into the inputs. */
   show(value: number): void;
 }
 
-const GROUP_NOTES: Record<string, string> = {
-  Size: 'Measured with the wallet closed.',
-  Cards: 'Slots load from the top and fan out like a leather wallet.',
-  'ID window': 'Show an ID through the front slot on one side. Sized for a California licence.',
-  Cash: 'Bills sit between the outer shell and the liner.',
-  Fold: 'How it sits on the print bed, how tightly it closes, and how easily it bends.',
-  Walls: 'Keep these to multiples of your line width.',
-  Edges: 'Rounding where the wallet meets your hand.',
-  Printing: 'Extras that are there for the printer and come off afterwards.',
-};
+export interface ControlsOptions<P> {
+  schema: Schema<P>;
+  /** A line of explanation under each group's title. */
+  notes: Record<string, string>;
+  /** Groups that start opened. */
+  open: readonly string[];
+}
 
-/** Builds the parameter form from the schema and keeps it in step with the store. */
-export class Controls {
-  private readonly fields = new Map<ParamKey, Field>();
+/** Whole-number parameters with more values than this get a slider instead of a row of buttons. */
+const MOST_BUTTONS = 6;
+
+/** Builds the parameter form from a model's schema and keeps it in step with the store. */
+export class Controls<P extends Numbers<P>> {
+  private readonly fields = new Map<keyof P & string, Field<P>>();
+  private readonly schema: Schema<P>;
 
   constructor(
     private readonly form: HTMLFormElement,
-    private readonly store: DesignStore,
+    private readonly store: DesignStore<P>,
+    private readonly options: ControlsOptions<P>,
   ) {
+    this.schema = options.schema;
     form.addEventListener('submit', (event) => event.preventDefault());
-    for (const group of PARAM_GROUPS) form.append(this.buildGroup(group));
+    for (const group of this.schema.groups) form.append(this.buildGroup(group));
     this.sync(store.get());
     store.subscribe((params) => this.sync(params));
   }
@@ -46,7 +43,7 @@ export class Controls {
   }
 
   /** Mark the fields each issue points at. */
-  setIssues(issues: Issue[]): void {
+  setIssues(issues: SchemaIssue<P>[]): void {
     for (const field of this.fields.values()) delete field.row.dataset.level;
     // Errors last, so they win where a field has both.
     for (const level of ['warning', 'error'] as const) {
@@ -63,30 +60,35 @@ export class Controls {
     }
   }
 
-  private sync(params: BifoldParams): void {
+  private sync(params: P): void {
     for (const [key, field] of this.fields) {
       field.show(params[key]);
       // Fields that do nothing in the current design are put away.
       field.row.hidden = field.def.showIf ? !field.def.showIf(params) : false;
-      field.row.classList.toggle('changed', Math.abs(params[key] - DEFAULT_PARAMS[key]) > 1e-9);
+      field.row.classList.toggle('changed', Math.abs(params[key] - this.schema.defaults[key]) > 1e-9);
     }
+  }
+
+  private set(key: keyof P & string, value: number): void {
+    this.store.set(key, value);
   }
 
   private buildGroup(group: string): HTMLElement {
     const details = el('details', 'group');
-    details.open = ['Size', 'Cards', 'ID window', 'Cash', 'Printing'].includes(group);
+    details.open = this.options.open.includes(group);
     const summary = el('summary');
-    summary.append(el('span', 'group-title', group), el('span', 'group-note', GROUP_NOTES[group] ?? ''));
+    summary.append(el('span', 'group-title', group), el('span', 'group-note', this.options.notes[group] ?? ''));
     details.append(summary);
-    for (const def of PARAM_DEFS.filter((d) => d.group === group)) {
-      const field = def.integer ? this.buildChoice(def) : this.buildSlider(def);
+    for (const def of this.schema.defs.filter((d) => d.group === group)) {
+      const few = (def.max - def.min) / def.step < MOST_BUTTONS;
+      const field = def.integer && few ? this.buildChoice(def) : this.buildSlider(def);
       this.fields.set(def.key, field);
       details.append(field.row);
     }
     return details;
   }
 
-  private buildRow(def: ParamDef): { row: HTMLElement; head: HTMLElement; id: string } {
+  private buildRow(def: SchemaParamDef<P>): { row: HTMLElement; head: HTMLElement; id: string } {
     const id = `p-${def.key}`;
     const row = el('div', 'field');
     row.dataset.key = def.key;
@@ -100,14 +102,14 @@ export class Controls {
     reset.type = 'button';
     const fallback = def.options?.[Math.round((def.default - def.min) / def.step)] ?? format(def, def.default);
     reset.title = `Back to ${fallback}${def.unit ? ' ' + def.unit : ''}`;
-    reset.addEventListener('click', () => this.store.set(def.key, def.default));
+    reset.addEventListener('click', () => this.set(def.key, def.default));
 
     head.append(label, reset);
     row.append(head);
     return { row, head, id };
   }
 
-  private buildSlider(def: ParamDef): Field {
+  private buildSlider(def: SchemaParamDef<P>): Field<P> {
     const { row, head, id } = this.buildRow(def);
 
     const number = el('input', 'field-number');
@@ -135,15 +137,15 @@ export class Controls {
     number.setAttribute('aria-describedby', help.id);
     row.append(range, help);
 
-    range.addEventListener('input', () => this.store.set(def.key, Number(range.value)));
+    range.addEventListener('input', () => this.set(def.key, Number(range.value)));
     // While typing, apply values that are already valid; tidy the rest on commit.
     number.addEventListener('input', () => {
       const v = Number(number.value);
-      if (number.value.trim() !== '' && Number.isFinite(v) && v >= def.min && v <= def.max) this.store.set(def.key, v);
+      if (number.value.trim() !== '' && Number.isFinite(v) && v >= def.min && v <= def.max) this.set(def.key, v);
     });
     number.addEventListener('change', () => {
       const v = Number(number.value);
-      if (number.value.trim() !== '' && Number.isFinite(v)) this.store.set(def.key, v);
+      if (number.value.trim() !== '' && Number.isFinite(v)) this.set(def.key, v);
       number.value = format(def, this.store.get()[def.key]);
     });
 
@@ -160,7 +162,7 @@ export class Controls {
   }
 
   /** A short row of buttons, for small whole-number choices such as slot count. */
-  private buildChoice(def: ParamDef): Field {
+  private buildChoice(def: SchemaParamDef<P>): Field<P> {
     const { row, id } = this.buildRow(def);
     const group = el('div', 'field-choice');
     group.id = id;
@@ -176,7 +178,7 @@ export class Controls {
       button.type = 'button';
       button.dataset.value = String(v);
       button.setAttribute('role', 'radio');
-      button.addEventListener('click', () => this.store.set(def.key, v));
+      button.addEventListener('click', () => this.set(def.key, v));
       buttons.push(button);
       group.append(button);
     }
@@ -193,7 +195,7 @@ export class Controls {
 }
 
 /** Decimals a value needs, going by the step it moves in. */
-export function format(def: Pick<ParamDef, 'step'>, value: number): string {
+export function format(def: { step: number }, value: number): string {
   const decimals = (String(def.step).split('.')[1] ?? '').length;
   return value.toFixed(decimals);
 }

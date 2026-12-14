@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TPU Pot: a pleated planter you can press flat</title>
+    <meta
+      name="description"
+      content="Design a small planter whose wall is a circular accordion of triangles. It prints in one piece from flexible filament with no supports, and squashes down when you press on it."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/app/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="panel" aria-label="Design controls">
+        <header class="masthead">
+          <nav class="models" aria-label="Models">
+            <a href="./">Wallet</a>
+            <a href="./pot.html" aria-current="page">Pot</a>
+          </nav>
+          <h1>TPU Pot</h1>
+          <p>
+            A small planter whose wall is a circular accordion of triangles. It prints in one piece with no supports,
+            and squashes down when you press on the rim.
+          </p>
+        </header>
+
+        <section class="presets" aria-labelledby="presets-title">
+          <h2 id="presets-title">Start from</h2>
+          <div id="presets" class="chips" role="group" aria-labelledby="presets-title"></div>
+          <p id="preset-blurb" class="blurb"></p>
+        </section>
+
+        <form id="controls" class="controls" autocomplete="off"></form>
+
+        <div class="panel-foot">
+          <label class="check"><input type="checkbox" id="advanced" /> Show fine tuning</label>
+          <button type="button" id="reset" class="quiet">Reset all</button>
+        </div>
+
+        <details class="tips" open>
+          <summary>The geometry at work</summary>
+          <dl id="maths" class="maths"></dl>
+        </details>
+
+        <details class="tips">
+          <summary>Printing it</summary>
+          <ul>
+            <li>Print it as it loads: standing on its base. No supports, no brim.</li>
+            <li>TPU around 95A, 0.4 mm nozzle, 0.2 mm layers, Arachne walls if your slicer has them.</li>
+            <li>The creases are one line wide. Go slow, 20 to 30 mm/s, and dry the filament so they come out sealed.</li>
+            <li>Keep the steepest overhang at 45° or less. The panels that lean outward are printed over air by exactly that much.</li>
+            <li>This design has not been printed yet. Treat the first one as a test piece.</li>
+          </ul>
+        </details>
+
+        <footer class="colophon">
+          <span>Open source, free to print and remix.</span>
+          <a id="repo-link" hidden rel="noopener">Source on GitHub</a>
+        </footer>
+      </aside>
+
+      <main class="stage">
+        <div class="viewport">
+          <canvas id="view" aria-label="3D preview of the pot. Drag to turn it, scroll to zoom."></canvas>
+
+          <div class="toolbar">
+            <div class="segmented" role="group" aria-label="View">
+              <button type="button" data-section="off" aria-pressed="true">Whole</button>
+              <button type="button" data-section="on" aria-pressed="false">Section</button>
+            </div>
+            <div id="colours" class="swatches" role="radiogroup" aria-label="Filament colour"></div>
+            <button type="button" id="reset-view" class="ghost">Reset view</button>
+          </div>
+
+          <div id="issues" class="issues" role="status" aria-live="polite"></div>
+          <div id="loading" class="loading">Starting the geometry kernel…</div>
+
+          <div class="cutaway raised">
+            <label for="press">Press</label>
+            <input type="range" id="press" min="0" max="100" step="5" value="0" />
+            <output id="press-value" for="press">As printed</output>
+          </div>
+          <div class="cutaway">
+            <label for="cut">Cutaway</label>
+            <input type="range" id="cut" min="0" max="54" step="0.2" value="54" />
+            <output id="cut-value" for="cut">Off</output>
+          </div>
+        </div>
+
+        <section class="readout" aria-label="Summary and download">
+          <dl id="stats" class="stats"></dl>
+          <div class="actions">
+            <button type="button" id="download-3mf" class="primary" disabled>Download 3MF</button>
+            <button type="button" id="download-stl" disabled>STL</button>
+            <button type="button" id="copy-link">Copy link</button>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/app/pot-main.ts"></script>
+  </body>
+</html>

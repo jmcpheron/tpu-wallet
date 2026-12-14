@@ -24,6 +24,7 @@
  */
 
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
+import { Arena } from './arena.ts';
 import { braceLine, placer, type BifoldLayout, type BraceLayout, type PocketLayout } from './layout.ts';
 
 type Pt = [number, number];
@@ -37,23 +38,6 @@ const FILLET_STEP = 7.5;
 const ROUND_SEGMENTS = 48;
 /** Margin by which cutters overshoot the part, so no cutter face is flush with it. */
 const MARGIN = 1;
-
-/** Tracks kernel objects so the WASM memory behind them can be released. */
-class Arena {
-  private readonly items: { delete(): void }[] = [];
-
-  track<T extends { delete(): void }>(item: T): T {
-    this.items.push(item);
-    return item;
-  }
-
-  release(keep?: { delete(): void }): void {
-    for (const item of this.items) {
-      if (item !== keep) item.delete();
-    }
-    this.items.length = 0;
-  }
-}
 
 export function buildBifold(kernel: ManifoldToplevel, layout: BifoldLayout): Manifold {
   const arena = new Arena();

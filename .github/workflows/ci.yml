@@ -20,6 +20,7 @@ jobs:
       - run: npm run build
       # Every run leaves a set of ready-to-slice files to download and try.
       - run: npm run generate -- --preset all --out models
+      - run: npm run generate -- --model pot --preset all --out models
       - uses: actions/upload-artifact@v7
         with:
           name: wallet-models
