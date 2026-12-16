@@ -5,7 +5,7 @@
  */
 import Module, { type Manifold, type ManifoldToplevel } from 'manifold-3d';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
-import { buildBifold, buildPot, computeLayout, computePotLayout, meshOf, statsOf, type SolidStats, type TriMesh } from '../core/index.ts';
+import { buildBifold, buildPot, computeLayout, computePotLayout, foldPot, meshOf, statsOf, type SolidStats, type TriMesh } from '../core/index.ts';
 import type { BifoldJob, BuildRequest, PotJob, WorkerResponse } from './protocol.ts';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -43,7 +43,9 @@ function pot(kernel: ManifoldToplevel, job: PotJob): Built {
   const print = buildPot(kernel, layout);
   const press = job.press ?? 0;
   if (press <= 0 && !job.section) return { print, display: null };
-  const whole = press > 0 ? buildPot(kernel, computePotLayout(job.params, press).layout) : print;
+  // A pot that folds flat is shown folding; any other, being squashed.
+  const whole =
+    press <= 0 ? print : layout.fold.nests ? foldPot(kernel, layout, press) : buildPot(kernel, computePotLayout(job.params, press).layout);
   if (!job.section) return { print, display: whole };
   const half = whole.trimByPlane([0, 1, 0], 0);
   if (whole !== print) whole.delete();

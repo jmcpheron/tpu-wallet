@@ -44,8 +44,9 @@ The same core also makes a small planter whose wall is a circular accordion of t
 - Every panel is a flat triangle leaning no more than 45°, so it prints standing on its base with no supports.
 - Panels are thick and the fold lines between them thin. Stiffness goes with thickness cubed, so at the defaults a crease bends eight times as easily as a panel.
 - A **Press** slider squashes the preview and reports how much the rings would have to stretch to get there, which is why this shape works in TPU and not in paper.
+- A pot with enough flare can do better than squash. Every other level turns inside out and lies down beside the one below, like a collapsible cup, and the whole thing folds to the height of one level. The **Fold flat** preset is set up for it, and the geometry panel says whether any other design has the room.
 
-It has **not** been printed yet. [docs/pot.md](docs/pot.md) explains the geometry.
+The default pot has been printed in TPU: it comes out well and squashes, but does not fold flat. The Fold flat preset is the answer to that and has **not** been printed yet. [docs/pot.md](docs/pot.md) explains the geometry.
 
 ## The idea
 

@@ -85,6 +85,7 @@ function refresh(): void {
   renderStats();
   renderPresets();
   syncCutRange(params);
+  applyPress();
 
   if (invalid) {
     client.cancelWaiting();
@@ -117,7 +118,7 @@ function renderStats(): void {
   const rows: [string, string][] = [
     ['Size', `${mm(s.widest, 0)} mm across, ${mm(s.height)} mm tall`],
     ['Holds', `about ${Math.round(s.volumeMl / 5) * 5} ml, ${mm(s.opening, 0)} mm opening`],
-    ['Presses to', `about ${mm(s.pressedHeight, 0)} mm`],
+    s.fold.nests ? ['Folds to', `about ${mm(s.fold.height, 0)} mm`] : ['Presses to', `about ${mm(s.pressedHeight, 0)} mm`],
     ['Filament', stats ? `${Math.round(stats.massGrams)} g, about ${stats.filamentMetres.toFixed(1)} m` : '…'],
   ];
   statsBox.replaceChildren(...rows.map(([term, value]) => entry(term, value)));
@@ -139,11 +140,19 @@ function renderStats(): void {
       s.hingeRatio > 1.01 ? `${s.hingeRatio.toFixed(1).replace(/\.0$/, '')} times easier to bend` : 'no easier to bend',
       `Bending stiffness goes with thickness cubed: (${mm(Math.max(params.wall, layout.skin), 2)} ÷ ${mm(layout.skin, 2)})³.`,
     ],
-    [
-      'Pressed flat',
-      `${mm(s.height - s.pressedHeight, 0)} mm of travel, ${(s.hoopStretch * 100).toFixed(0)}% stretch`,
-      'If every fold line keeps its length, the rings have to change size by this much for the pleats to close. Paper cannot, which is why a paper one is rigid. TPU can.',
-    ],
+    s.fold.nests
+      ? [
+          'Folds flat',
+          `yes, to about ${mm(s.fold.height, 0)} mm`,
+          `Turn a level upside down and every length in it is the same, so every other level can go inside out and lie down beside the one below, like a collapsible cup. There is ${mm(s.fold.room, 1)} mm between them where the panels need ${mm(s.fold.needed, 1)}. On the way over a level has to pass through flat, and the rings give about ${(s.fold.snap * 100).toFixed(0)}% to let it.${
+            params.start === 0 ? ' With First fold set to In, the levels that turn are the ones that lean, which takes less.' : ''
+          }`,
+        ]
+      : [
+          'Folds flat',
+          `no: squashes ${mm(s.height - s.pressedHeight, 0)} mm with ${(s.hoopStretch * 100).toFixed(0)}% stretch`,
+          `If every fold line keeps its length, the rings have to change size by that much for the pleats to close: paper cannot, TPU can, a little. To lie flat without stretching, every other level has to turn inside out and lie down beside the one below, and that takes flare: ${mm(s.fold.needed, 1)} mm a level for these panels, where this pot has ${mm(s.fold.room, 1)}. Raise Flare or lower Levels, or thin the panels.`,
+        ],
   ];
   mathsBox.replaceChildren(
     ...maths.flatMap(([term, value, rule]) => {
@@ -216,7 +225,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-section
 /** The press slider only changes the picture: the file is always the pot as printed. */
 function applyPress(): void {
   const share = Number(press.value);
-  pressValue.textContent = share === 0 ? 'As printed' : `${share}% pressed`;
+  const folds = computePotLayout(store.get()).layout.fold.nests;
+  pressValue.textContent = share === 0 ? 'As printed' : `${share}% ${folds ? 'folded' : 'pressed'}`;
   press.style.setProperty('--fill', `${share}%`);
 }
 press.addEventListener('input', () => {

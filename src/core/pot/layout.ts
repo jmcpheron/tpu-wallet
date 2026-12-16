@@ -37,6 +37,10 @@ const SAFE_LEAN = 45;
 const MIN_LEVEL = 3;
 /** Flat left on top of a plate, at least, for it to be worth making. */
 const MIN_PLATE_FLAT = 0.4;
+/** Slack asked for, over the bare thickness of the panels, before a pot is said to fold flat. */
+const FOLD_SLACK = 1.2;
+/** A level on its way through flat is drawn no flatter than this share of its height. */
+const FLATTEST = 0.04;
 
 export interface PotFacet {
   /** The triangle on the outer surface, counter-clockwise from outside. */
@@ -86,6 +90,28 @@ export interface PotLayout {
   pressedHeight: number;
   /** Largest change in the size of any ring on the way there, as a fraction. */
   hoopStretch: number;
+  fold: PotFold;
+}
+
+/**
+ * Folding flat, as opposed to being squashed. A level keeps every one of its
+ * lengths if it is turned upside down, so a pot with every other level turned
+ * over is a second shape the same triangles fit without strain: the rings lie
+ * at two heights, one inside the next, like a collapsible cup. Whether the
+ * wall has room to lie there is what this works out. Levels are counted from
+ * 0 at the base, and it is the odd ones that turn.
+ */
+export interface PotFold {
+  /** Whether the turned levels have room to lie between their neighbours. */
+  nests: boolean;
+  /** How far apart one folded level and the next are half way up, flat to flat: one level's worth of flare. */
+  room: number;
+  /** The most that two levels lying face to face have between them there, with some slack. */
+  needed: number;
+  /** Height of the whole pot folded, rim included. */
+  height: number;
+  /** How far a ring has to stretch, as a fraction, to let a level through flat on its way over. */
+  snap: number;
 }
 
 export interface PotSummary {
@@ -101,6 +127,7 @@ export interface PotSummary {
   hingeRatio: number;
   pressedHeight: number;
   hoopStretch: number;
+  fold: PotFold;
 }
 
 export function computePotLayout(p: PotParams, press = 0): { layout: PotLayout; issues: PotIssue[] } {
@@ -119,18 +146,62 @@ export function computePotLayout(p: PotParams, press = 0): { layout: PotLayout; 
   }
   const levelHeight = Math.max((p.height - rimHeight) / levels, 1);
 
+  // Every other ring is set out from the cone by the pleat depth, or in.
+  const pleat = p.start === 1 ? -p.pleatDepth : p.pleatDepth;
   const printed: Ring[] = [];
   for (let k = 0; k <= levels; k++) {
     const z = k * levelHeight;
     printed.push({
-      radius: p.baseDiameter / 2 + z * Math.tan(rad(p.flare)) + (k % 2 === 1 ? p.pleatDepth : 0),
+      radius: p.baseDiameter / 2 + z * Math.tan(rad(p.flare)) + (k % 2 === 1 ? pleat : 0),
       z,
       phase: (k % 2) as 0 | 1,
     });
   }
 
-  let steepest = 0;
-  for (let k = 0; k < levels; k++) steepest = Math.max(steepest, deg(Math.atan(steepestRun(printed[k]!, printed[k + 1]!, cosHalf) / levelHeight)));
+  const leans: number[] = [];
+  for (let k = 0; k < levels; k++) leans.push(Math.atan(steepestRun(printed[k]!, printed[k + 1]!, cosHalf) / levelHeight));
+  const steepest = deg(Math.max(...leans));
+
+  // --- Folding flat -----------------------------------------------------------
+
+  // Folded, the wall is a zigzag between two heights that works its way
+  // outward, and each level lies against the next: outside to outside where
+  // they join at a narrow ring, inside to inside at a wide one. Half way up,
+  // the two are as far apart as one level of flare. What has to fit between
+  // them is whatever each carries on the face turned to the other: its skin
+  // and any plate on the inside, or any plate on the outside.
+  const skinThickness = Math.min(p.crease, p.wall);
+  const plateHeight = Math.max(p.wall - skinThickness, 0);
+  const faces = (k: number): { inside: number; outside: number } => {
+    const a = printed[k]!;
+    const b = printed[k + 1]!;
+    const across = { inside: 0, outside: 0 };
+    // Panels standing on the lower ring, then panels hanging from the upper.
+    for (const run of [b.radius - a.radius * cosHalf, b.radius * cosHalf - a.radius]) {
+      const slope = Math.hypot(run, levelHeight) / levelHeight;
+      const out = run > 0;
+      across.inside = Math.max(across.inside, (skinThickness + (out ? plateHeight : 0)) * slope);
+      across.outside = Math.max(across.outside, (out ? 0 : plateHeight) * slope);
+    }
+    return across;
+  };
+  const room = levelHeight * Math.tan(rad(p.flare)) * cosHalf;
+  let needed = 0;
+  let snap = 0;
+  for (let k = 1; k < levels; k++) {
+    const below = faces(k - 1);
+    const here = faces(k);
+    needed = Math.max(needed, FOLD_SLACK * (k % 2 === 1 ? below.outside + here.outside : below.inside + here.inside));
+    if (k % 2 === 1) snap = Math.max(snap, ringStrain(printed[k]!.radius, printed[k + 1]!.radius, cosHalf, levelHeight, 0));
+  }
+  const folded = foldRings(printed, n, 1);
+  const fold: PotFold = {
+    nests: room >= needed,
+    room,
+    needed,
+    height: Math.max(...folded.map((ring) => ring.z), folded[levels]!.z + rimHeight),
+    snap,
+  };
 
   const flat = pressRings(printed, cosHalf, 1);
   const rings = press > 0 ? pressRings(printed, cosHalf, Math.min(1, press)) : printed;
@@ -193,6 +264,7 @@ export function computePotLayout(p: PotParams, press = 0): { layout: PotLayout; 
     steepestLean: steepest,
     pressedHeight,
     hoopStretch,
+    fold,
   };
 
   const facets = potFacets(layout);
@@ -265,6 +337,7 @@ export function summarizePot(p: PotParams, layout: PotLayout): PotSummary {
     hingeRatio: (Math.max(p.wall, layout.skin) / layout.skin) ** 3,
     pressedHeight: layout.pressedHeight,
     hoopStretch: layout.hoopStretch,
+    fold: layout.fold,
   };
 }
 
@@ -366,6 +439,66 @@ function pressRings(rings: Ring[], cosHalf: number, press: number): Ring[] {
     const reach = Math.sqrt(Math.max(0, edge2 - pressed ** 2 - from.radius ** 2 * (1 - cosHalf ** 2)));
     const side = b.radius >= a.radius * cosHalf ? 1 : -1;
     out.push({ radius: from.radius * cosHalf + side * reach, z: from.z + pressed, phase: b.phase });
+  }
+  return out;
+}
+
+// --- Folding it flat ----------------------------------------------------------
+
+/**
+ * How much two rings have to change size, as a fraction, the wider growing
+ * and the narrower shrinking, for the fold lines between them to keep their
+ * length when the rings are `to` apart instead of `from`.
+ */
+function ringStrain(lower: number, upper: number, cosHalf: number, from: number, to: number): number {
+  const way = upper >= lower ? 1 : -1;
+  const edge2 = (strain: number, h: number) => {
+    const a = lower * (1 - way * strain);
+    const b = upper * (1 + way * strain);
+    return a * a + b * b - 2 * a * b * cosHalf + h * h;
+  };
+  const want = edge2(0, from);
+  if (edge2(0, to) >= want) return 0;
+  let low = 0;
+  let high = 0.9;
+  for (let i = 0; i < 50; i++) {
+    const mid = (low + high) / 2;
+    if (edge2(mid, to) < want) low = mid;
+    else high = mid;
+  }
+  return (low + high) / 2;
+}
+
+/**
+ * The rings of the pot on its way to being folded flat. `share` runs from 0,
+ * as printed, to 1, where every odd level has been turned over. They go one
+ * at a time, the top one first, as they do under a hand. At 0 and at 1 every
+ * ring is its own size and every panel its own shape; in between, the two
+ * rings of the level that is turning give way to let it through, by as much
+ * as keeps its own fold lines their length.
+ */
+export function foldRings(rings: Ring[], sides: number, share: number): Ring[] {
+  const cosHalf = Math.cos(Math.PI / sides);
+  const levels = rings.length - 1;
+  const turning = Math.floor(levels / 2);
+  const done = Math.min(1, Math.max(0, share)) * turning;
+  const out = rings.map((ring) => ({ ...ring }));
+  for (let k = 0; k < levels; k++) {
+    const a = rings[k]!;
+    const b = rings[k + 1]!;
+    const h = b.z - a.z;
+    let stands = 1;
+    if (k % 2 === 1) {
+      const turn = Math.min(1, Math.max(0, done - (turning - 1 - (k - 1) / 2)));
+      stands = 1 - 2 * turn;
+      if (turn > 0 && turn < 1) {
+        if (Math.abs(stands) < FLATTEST) stands = stands < 0 ? -FLATTEST : FLATTEST;
+        const strain = (b.radius >= a.radius ? 1 : -1) * ringStrain(a.radius, b.radius, cosHalf, h, stands * h);
+        out[k]!.radius = a.radius * (1 - strain);
+        out[k + 1]!.radius = b.radius * (1 + strain);
+      }
+    }
+    out[k + 1]!.z = out[k]!.z + stands * h;
   }
   return out;
 }

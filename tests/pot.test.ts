@@ -8,6 +8,8 @@ import {
   add,
   buildPot,
   computePotLayout,
+  foldPot,
+  foldRings,
   potFacets,
   scale,
   sub,
@@ -191,6 +193,116 @@ describe('pot layout', () => {
     // Pressing it flat asks the rings to change size: that is the stretch.
     expect(printed.hoopStretch).toBeGreaterThan(0.02);
     expect(printed.hoopStretch).toBeLessThan(0.5);
+  });
+});
+
+describe('folding flat', () => {
+  const flat = POT_PRESETS.find((preset) => preset.id === 'flat')!.params;
+  /** Length of the fold lines that run up one level, wherever its two rings have got to. */
+  const edge = (rings: PotLayout['rings'], sides: number, k: number) => {
+    const a = rings[k]!;
+    const b = rings[k + 1]!;
+    return Math.hypot(a.radius - b.radius * Math.cos(Math.PI / sides), b.radius * Math.sin(Math.PI / sides), b.z - a.z);
+  };
+
+  it('turns the first fold inward when asked, so the odd rings are the narrow ones', () => {
+    const out = computePotLayout({ ...DEFAULT_POT_PARAMS, start: 0 }).layout.rings;
+    const inward = computePotLayout({ ...DEFAULT_POT_PARAMS, start: 1 }).layout.rings;
+    for (let k = 0; k < out.length; k++) {
+      const depth = k % 2 === 1 ? DEFAULT_POT_PARAMS.pleatDepth : 0;
+      expect(out[k]!.radius - inward[k]!.radius).toBeCloseTo(2 * depth, 9);
+    }
+  });
+
+  it('says a straight pot cannot fold flat and a flared one can', () => {
+    const straight = computePotLayout(DEFAULT_POT_PARAMS).layout.fold;
+    expect(straight.nests).toBe(false);
+    expect(straight.room).toBeLessThan(straight.needed);
+    // With no flare at all the folded levels would lie exactly on top of each other.
+    expect(computePotLayout({ ...DEFAULT_POT_PARAMS, flare: 0 }).layout.fold.room).toBe(0);
+
+    const { layout, issues } = computePotLayout(flat);
+    expect(issues).toEqual([]);
+    expect(layout.fold.nests).toBe(true);
+    expect(layout.steepestLean).toBeLessThanOrEqual(45);
+    // Thicker panels need more room than there is.
+    expect(computePotLayout({ ...flat, wall: 1.6 }).layout.fold.nests).toBe(false);
+  });
+
+  it('folds to the height of one level without changing a single length', () => {
+    const layout = computePotLayout(flat).layout;
+    const folded = foldRings(layout.rings, layout.sides, 1);
+    for (let k = 0; k < layout.rings.length; k++) {
+      expect(folded[k]!.radius).toBeCloseTo(layout.rings[k]!.radius, 12);
+      expect(folded[k]!.z).toBeCloseTo(k % 2 === 1 ? layout.levelHeight : 0, 9);
+    }
+    for (let k = 0; k < flat.levels; k++) expect(edge(folded, layout.sides, k)).toBeCloseTo(edge(layout.rings, layout.sides, k), 9);
+    expect(layout.fold.height).toBeCloseTo(layout.levelHeight, 9);
+    expect(foldRings(layout.rings, layout.sides, 0)).toEqual(layout.rings);
+  });
+
+  it('turns the levels over one at a time from the top, the rings giving way to let each through', () => {
+    const layout = computePotLayout(flat).layout;
+    const h = layout.levelHeight;
+    let last = layout.pleatTop;
+    for (const share of [0.1, 0.25, 0.5, 0.6, 0.9]) {
+      const rings = foldRings(layout.rings, layout.sides, share);
+      // At most one level is part way over, and every level above it has gone.
+      const stands = rings.slice(1).map((ring, k) => (ring.z - rings[k]!.z) / h);
+      const moving = stands.flatMap((s, k) => (Math.abs(Math.abs(s) - 1) > 1e-9 ? [k] : []));
+      expect(moving.length).toBeLessThanOrEqual(1);
+      // The fold lines of the level that is turning keep their length: that is what sizes its rings.
+      for (const k of moving) expect(edge(rings, layout.sides, k)).toBeCloseTo(edge(layout.rings, layout.sides, k), 6);
+      const firstTurned = stands.findIndex((s) => s < 1 - 1e-9);
+      for (let k = firstTurned + 2; k < stands.length; k += 2) expect(stands[k]).toBeCloseTo(-1, 9);
+      expect(rings.at(-1)!.z).toBeLessThan(last);
+      last = rings.at(-1)!.z;
+      let stretch = 0;
+      rings.forEach((ring, k) => (stretch = Math.max(stretch, Math.abs(ring.radius / layout.rings[k]!.radius - 1))));
+      expect(stretch).toBeLessThanOrEqual(layout.fold.snap + 1e-9);
+    }
+    expect(layout.fold.snap).toBeGreaterThan(0.01);
+    expect(layout.fold.snap).toBeLessThan(0.1);
+  });
+
+  it('builds the folded pot as one piece, the levels beside each other and not through each other', async () => {
+    const kept = async (params: PotParams) =>
+      withPot(params, (solid, layout, kernel) => {
+        const folded = foldPot(kernel, layout, 1);
+        try {
+          expect(folded.status()).toBe('NoError');
+          const pieces = folded.decompose();
+          expect(pieces.length).toBe(1);
+          pieces.forEach((p) => p.delete());
+          const box = folded.boundingBox();
+          expect(box.min[2]).toBeCloseTo(0, 5);
+          expect(box.max[2]).toBeLessThan(layout.fold.height + 2 * params.wall);
+          // Where two walls are drawn through each other the solid has less in it than the print.
+          return folded.volume() / solid.volume();
+        } finally {
+          folded.delete();
+        }
+      });
+    expect(await kept(flat)).toBeGreaterThan(0.9);
+    // Fold a pot that has no room for it and a good deal of the wall lands on itself.
+    expect(await kept(DEFAULT_POT_PARAMS)).toBeLessThan(0.87);
+  });
+
+  it('builds every stage of the fold', async () => {
+    await withPot(flat, (_solid, layout, kernel) => {
+      for (const share of [0.05, 0.3, 0.5, 0.75]) {
+        const folded = foldPot(kernel, layout, share);
+        try {
+          expect(folded.status()).toBe('NoError');
+          expect(folded.isEmpty()).toBe(false);
+          const pieces = folded.decompose();
+          expect(pieces.length).toBe(1);
+          pieces.forEach((p) => p.delete());
+        } finally {
+          folded.delete();
+        }
+      }
+    });
   });
 });
 
