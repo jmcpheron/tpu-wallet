@@ -37,6 +37,17 @@ export const POT_PRESETS: readonly PotPreset[] = [
     pleatDepth: 6.5,
     flare: 3,
   }),
+  preset('flat', 'Fold flat', 'A flared staircase of short levels. Every other one turns inside out, so the whole pot folds down to the height of one.', {
+    baseDiameter: 50,
+    height: 45,
+    flare: 20,
+    sides: 12,
+    levels: 6,
+    pleatDepth: 3,
+    start: 1,
+    wall: 0.8,
+    crease: 0.45,
+  }),
   preset('plain', 'Plain skin', 'No plates: the whole wall at one thickness, to feel the difference they make.', {
     wall: 0.8,
     crease: 0.8,

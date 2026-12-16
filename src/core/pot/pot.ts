@@ -24,6 +24,7 @@ import {
   bandCorners,
   bandPanels,
   dot,
+  foldRings,
   plateOutline,
   potFacets,
   ringPoint,
@@ -42,11 +43,32 @@ const MARGIN = 1;
 /** Steps in the fan that fills a valley fold on the inside. */
 const FAN_STEPS = 4;
 const DRAIN_SEGMENTS = 48;
+/** Volume, in mm³, under which a loose piece is a leftover of the arithmetic and not part of the pot. */
+const SPECK = 1e-3;
 
 export function buildPot(kernel: ManifoldToplevel, layout: PotLayout): Manifold {
+  return inArena((arena) => build(kernel, layout, arena, null));
+}
+
+/**
+ * The pot folded down, for the preview: `share` runs from 0, as printed, to
+ * 1, flat. See `foldRings`.
+ *
+ * Folding moves each triangle without changing it, so this is the same wall
+ * built on the rings where they have gone. A triangle keeps its thickness and
+ * its plate on the face they were printed on, and in a level that has turned
+ * over that face now looks the other way: the level is inside out. Nothing is
+ * cut back to the bed here, and nothing bends, so where a real fold would roll
+ * round in a curve this one runs its two sides into each other.
+ */
+export function foldPot(kernel: ManifoldToplevel, layout: PotLayout, share: number): Manifold {
+  return inArena((arena) => build(kernel, layout, arena, foldRings(layout.rings, layout.sides, share)));
+}
+
+function inArena(make: (arena: Arena) => Manifold): Manifold {
   const arena = new Arena();
   try {
-    const result = build(kernel, layout, arena);
+    const result = make(arena);
     arena.release(result);
     return result;
   } catch (err) {
@@ -55,7 +77,8 @@ export function buildPot(kernel: ManifoldToplevel, layout: PotLayout): Manifold 
   }
 }
 
-function build(kernel: ManifoldToplevel, lay: PotLayout, arena: Arena): Manifold {
+/** `pose` is where the rings have gone when the pot is drawn folded, and null for the print. */
+function build(kernel: ManifoldToplevel, lay: PotLayout, arena: Arena, pose: Ring[] | null): Manifold {
   const { Manifold: M, Mesh64 } = kernel;
   const t = <T extends { delete(): void }>(item: T): T => arena.track(item);
   const n = lay.sides;
@@ -90,31 +113,52 @@ function build(kernel: ManifoldToplevel, lay: PotLayout, arena: Arena): Manifold
   };
 
   const ringPoints = (ring: Ring): Vec3[] => Array.from({ length: n }, (_, i) => ringPoint(ring, n, i));
-  const topRing = lay.rings.at(-1)!;
+  const rings = pose ?? lay.rings;
+  const topRing = rings.at(-1)!;
+  const pleatTop = topRing.z;
+  const top = pleatTop + (lay.rim?.height ?? 0);
 
   // --- The skin ---------------------------------------------------------------
 
-  const extended = [lay.below, ...lay.rings, lay.above];
-  const panels: PotFacet[] = [];
-  for (let k = 0; k + 1 < extended.length; k++) panels.push(...bandPanels(extended[k]!, extended[k + 1]!, lay));
+  const slabs = (panels: PotFacet[]): Manifold => {
+    const skin: Manifold[] = panels.map((panel) => hull([...panel.outer, ...panel.inner]));
+    for (const points of jointFillers(panels, lay.skin)) skin.push(hull(points));
+    return t(M.union(skin));
+  };
 
-  const skin: Manifold[] = panels.map((panel) => hull([...panel.outer, ...panel.inner]));
-  for (const points of jointFillers(panels, lay.skin)) skin.push(hull(points));
+  // Every triangle of the wall where it now is. Read in the same order, a
+  // triangle that has been turned over gives a normal that points the other
+  // way, which is right: its thickness goes with it. Only the face a plate
+  // stands on has to be remembered from the print.
+  const printed = potFacets(lay);
+  const facets: PotFacet[] = [];
+  if (pose) {
+    for (let k = 0; k + 1 < pose.length; k++) facets.push(...bandPanels(pose[k]!, pose[k + 1]!, lay));
+    facets.forEach((facet, i) => (facet.up = printed[i]!.up));
+  } else facets.push(...printed);
 
-  // Where a pleat is sharper than a right angle, the end of one slab comes out
-  // through the face of the next. Keeping only what is inside the outer
-  // surface puts that right, whatever the angle.
-  const wall = t(t(M.union(skin)).intersect(stack(extended)));
-  const parts: Manifold[] = [between(wall, 0, lay.pleatTop + (lay.rim ? OVERLAP : 0))];
+  const parts: Manifold[] = [];
+  if (pose) parts.push(slabs(facets));
+  else {
+    const extended = [lay.below, ...rings, lay.above];
+    const panels: PotFacet[] = [];
+    for (let k = 0; k + 1 < extended.length; k++) panels.push(...bandPanels(extended[k]!, extended[k + 1]!, lay));
+    // Where a pleat is sharper than a right angle, the end of one slab comes out
+    // through the face of the next. Keeping only what is inside the outer
+    // surface puts that right, whatever the angle.
+    const wall = t(slabs(panels).intersect(stack(extended)));
+    parts.push(between(wall, 0, pleatTop + (lay.rim ? OVERLAP : 0)));
+  }
 
   // One level of the outside is the convex hull of its two rings, so the floor
   // is simply the bottom slice of the first.
+  // The base never moves.
   parts.push(between(hull([...ringPoints(lay.rings[0]!), ...ringPoints(lay.rings[1]!)]), 0, lay.floor));
 
   // --- Plates -----------------------------------------------------------------
 
   if (lay.plate > 0) {
-    for (const facet of potFacets(lay)) {
+    for (const facet of facets) {
       const plate = plateOutline(facet, lay);
       if (!plate) continue;
       const sunk = plate.foot.map((v) => sub(v, scale(plate.rise, OVERLAP)));
@@ -130,10 +174,10 @@ function build(kernel: ManifoldToplevel, lay: PotLayout, arena: Arena): Manifold
     const at = (radius: number, z: number): Ring => ({ radius, z, phase: topRing.phase });
     const start = topRing.radius - lay.skin;
     const lean = Math.min(start - lay.rim.innerRadius, lay.rim.height + MARGIN);
-    const bore = [at(start, lay.pleatTop - MARGIN), at(start, lay.pleatTop)];
-    if (lean > 1e-6) bore.push(at(start - lean, lay.pleatTop + lean));
-    if (lay.pleatTop + lean < lay.top + MARGIN - 1e-6) bore.push(at(start - lean, lay.top + MARGIN));
-    const band = hull([...ringPoints(topRing), ...ringPoints(at(topRing.radius, lay.top))]);
+    const bore = [at(start, pleatTop - MARGIN), at(start, pleatTop)];
+    if (lean > 1e-6) bore.push(at(start - lean, pleatTop + lean));
+    if (pleatTop + lean < top + MARGIN - 1e-6) bore.push(at(start - lean, top + MARGIN));
+    const band = hull([...ringPoints(topRing), ...ringPoints(at(topRing.radius, top))]);
     parts.push(t(band.subtract(stack(bore))));
   }
 
@@ -142,6 +186,13 @@ function build(kernel: ManifoldToplevel, lay: PotLayout, arena: Arena): Manifold
     const drill = t(t(M.cylinder(lay.floor + 2 * MARGIN, lay.drainRadius, lay.drainRadius, DRAIN_SEGMENTS)).translate([0, 0, -MARGIN]));
     pot = t(pot.subtract(drill));
   }
+  // Folded, it is sitting on a table.
+  if (pose) pot = t(pot.trimByPlane([0, 0, 1], 0));
+
+  // Six triangles meet at every corner, and cutting them to the outer surface
+  // can leave a speck a few hundredths across standing clear of the wall.
+  const pieces = pot.decompose().map(t);
+  if (pieces.length > 1) pot = t(M.union(pieces.filter((piece) => piece.volume() > SPECK)));
   return pot;
 }
 

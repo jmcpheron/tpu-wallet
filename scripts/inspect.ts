@@ -5,7 +5,8 @@
  *   npx tsx scripts/inspect.ts [outDir] [key=value ...]
  *   npx tsx scripts/inspect.ts [outDir] model=pot [key=value ...]
  *
- * The pot also gets profile.png: an upright section through its axis.
+ * The pot also gets profile.png, an upright section through its axis, and
+ * folded.png, the same section of the pot folded flat (`fold=0.5` for half way).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,7 +15,7 @@ import { Resvg } from '@resvg/resvg-js';
 import { buildBifold } from '../src/core/bifold.ts';
 import { computeLayout } from '../src/core/layout.ts';
 import { normalizeParams } from '../src/core/params.ts';
-import { POT_SCHEMA, buildPot, computePotLayout } from '../src/core/pot/index.ts';
+import { POT_SCHEMA, buildPot, computePotLayout, foldPot, type PotLayout } from '../src/core/pot/index.ts';
 
 const [outDir = 'out/inspect', ...pairs] = process.argv.slice(2);
 const given = Object.fromEntries(pairs.map((p) => p.split('=')));
@@ -25,10 +26,12 @@ kernel.setup();
 
 const t0 = performance.now();
 let solid: Manifold;
+let pot: PotLayout | null = null;
 if (isPot) {
   const { layout, issues } = computePotLayout(POT_SCHEMA.normalize(given));
   for (const issue of issues) console.log(`${issue.level}: ${issue.message}`);
   solid = buildPot(kernel, layout);
+  pot = layout;
 } else {
   const { layout, issues } = computeLayout(normalizeParams(given));
   for (const issue of issues) console.log(`${issue.level}: ${issue.message}`);
@@ -79,10 +82,18 @@ for (const z of heights) {
   if (z >= box.max[2]) continue;
   draw(solid, z, `slice-${String(z).padStart(4, '0')}.png`, `z = ${z} mm`);
 }
-if (isPot) {
+if (pot) {
   // Stand the axis along y, so that a flat slice is an upright section.
   const lying = solid.rotate([-90, 0, 0]);
   draw(lying, 0, 'profile.png', 'section through the axis');
   lying.delete();
+
+  const share = Number(given.fold ?? 1);
+  const { nests, room, needed } = pot.fold;
+  const folded = foldPot(kernel, pot, share);
+  const lyingFolded = folded.rotate([-90, 0, 0]);
+  draw(lyingFolded, 0, 'folded.png', `folded ${Math.round(share * 100)}% · ${nests ? 'nests' : 'does not nest'}: ${room.toFixed(2)} of ${needed.toFixed(2)} mm`);
+  lyingFolded.delete();
+  folded.delete();
 }
 console.log(`wrote slices to ${outDir}`);

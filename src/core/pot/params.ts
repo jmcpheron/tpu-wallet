@@ -15,6 +15,7 @@ export interface PotParams {
   sides: number;
   levels: number;
   pleatDepth: number;
+  start: number;
 
   // Walls
   wall: number;
@@ -42,7 +43,7 @@ export const POT_PARAM_DEFS: readonly PotParamDef[] = [
   {
     key: 'baseDiameter', label: 'Base diameter', group: 'Size', unit: 'mm',
     min: 30, max: 140, step: 1, default: 60,
-    help: 'Corner to corner across the base, which is the narrowest ring. A 2 inch nursery pot is about 50 mm across.',
+    help: 'Corner to corner across the base. A 2 inch nursery pot is about 50 mm across.',
   },
   {
     key: 'height', label: 'Height', group: 'Size', unit: 'mm',
@@ -51,8 +52,8 @@ export const POT_PARAM_DEFS: readonly PotParamDef[] = [
   },
   {
     key: 'flare', label: 'Flare', group: 'Size', unit: '°',
-    min: 0, max: 15, step: 0.5, default: 4,
-    help: 'How much the pot widens toward the top. It adds to the lean of every level that goes outward and takes from every level that comes back in.',
+    min: 0, max: 30, step: 0.5, default: 4,
+    help: 'How much the pot widens toward the top. It adds to the lean of every level that goes outward and takes from every level that comes back in. A pot can only fold flat if it flares: each pair of levels has to step out far enough to tuck down beside the pair below.',
   },
 
   // --- Pleats ---------------------------------------------------------------
@@ -64,12 +65,17 @@ export const POT_PARAM_DEFS: readonly PotParamDef[] = [
   {
     key: 'levels', label: 'Levels', group: 'Pleats', unit: '',
     min: 2, max: 12, step: 1, default: 5, integer: true,
-    help: 'Number of bands of triangles. The wall goes out on the first, in on the second, and so on; an odd number ends on a wide ring, so the mouth flares.',
+    help: 'Number of bands of triangles. The wall goes one way on the first, back on the second, and so on.',
   },
   {
     key: 'pleatDepth', label: 'Pleat depth', group: 'Pleats', unit: 'mm',
     min: 0, max: 20, step: 0.5, default: 6,
     help: 'How much farther out the wide rings are than the narrow ones. Deeper pleats press down more easily and lean harder: watch the steepest overhang.',
+  },
+  {
+    key: 'start', label: 'First fold', group: 'Pleats', unit: '',
+    min: 0, max: 1, step: 1, default: 0, integer: true, options: ['Out', 'In'],
+    help: 'Which way the wall goes as it leaves the base. On a flared pot, In makes a staircase: the first level stands nearly upright and the second leans out, and it is the leaning levels that turn inside out when the pot folds flat.',
   },
 
   // --- Walls ----------------------------------------------------------------
