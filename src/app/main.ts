@@ -25,7 +25,7 @@ const OPEN_ANGLE = 116;
 
 const GROUP_NOTES: Record<string, string> = {
   Size: 'Measured with the wallet closed.',
-  Cards: 'Slots load from the top and fan out like a leather wallet.',
+  Cards: 'Slots fan out like a leather wallet. Each side can have its own number, and its front slot can push up or open sideways.',
   'ID window': 'Show an ID through the front slot on one side. Sized for a California licence.',
   Cash: 'Bills sit between the outer shell and the liner.',
   Fold: 'How it sits on the print bed, how tightly it closes, and how easily it bends.',

@@ -14,6 +14,8 @@ The wallet is a classic half-fold: card slots on each side, and a full-length co
 
 ## An ID window
 
+Each half has its own number of slots. The front slot on either side can open at the top and fan out with the rest, cover its card with a thumb hole to push it up, or open sideways toward the fold. An outside slot on either half holds a transit card you can tap without opening the wallet.
+
 The front slot on one side can be cut away to show an ID. The positions are set up for a California driver's licence or ID card, and each one can be adjusted to fit another card.
 
 | Full | Photo + name |
@@ -90,7 +92,7 @@ The preview has two poses. *As printed* is exactly what is in the file. *Opened 
 ```sh
 npm run generate                              # the default wallet, 3MF and STL, into out/
 npm run generate -- --preset all              # every preset
-npm run generate -- width=110 pocketsPerSide=3 cardGap=1.2
+npm run generate -- width=110 slotsLeft=3 slotsRight=1 frontRight=1 cardGap=1.2
 npm run generate -- --model pot --preset all  # every pot
 ```
 
@@ -140,7 +142,7 @@ The build uses relative paths, so `dist/` works from any URL.
 - Other layouts built on the same core: a card sleeve, a trifold, a coin pocket.
 - More folding shapes after the pot: a twisting version, a squeeze-open coin purse, a bag.
 - ID window positions for other states and countries, and for the vertical licences issued to under-21s.
-- Asymmetric halves, with a different slot arrangement on each side.
+- A catch that holds the wallet shut: a tab over the top, or teeth that engage as it closes.
 - Embossed text or a pattern on the outside.
 - Presets for other card and banknote sizes, and nozzle-aware wall thicknesses.
 

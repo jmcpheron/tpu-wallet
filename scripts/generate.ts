@@ -4,7 +4,7 @@
  *   npm run generate                         # the default wallet, as 3MF and STL, into out/
  *   npm run generate -- --preset slim
  *   npm run generate -- --preset all --format 3mf
- *   npm run generate -- width=110 pocketsPerSide=3 --out ~/Desktop
+ *   npm run generate -- width=110 slotsLeft=3 slotsRight=1 --out ~/Desktop
  *   npm run generate -- --model pot          # the default pot
  *   npm run generate -- --model pot --preset hex sides=7
  *

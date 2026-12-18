@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   CARD,
   DEFAULT_PARAMS,
+  FRONT_SLOT,
   ID_WINDOW,
+  OUTSIDE_SLOT,
   PARAM_DEFS,
   PRESETS,
   billPath,
@@ -53,7 +55,17 @@ function expectSoundSolid(solid: Manifold, layout: BifoldLayout) {
   expect(box.min[2]).toBeCloseTo(0, 6);
   expect(box.max[2]).toBeCloseTo(layout.height, 6);
   expect(box.min[0]).toBeCloseTo(-layout.outer[1], 6);
-  expect(box.min[1]).toBeCloseTo(-box.max[1], 6);
+  // Mirror images, unless one half has an outside slot the other does not.
+  const { upper, lower } = layout.halves;
+  if (upper.rOut === lower.rOut) expect(box.min[1]).toBeCloseTo(-box.max[1], 6);
+  // The half with the outside slot reaches further, unless the brace is what reaches furthest on both.
+  else expect((box.max[1] + box.min[1]) * Math.sign(upper.rOut - lower.rOut)).toBeGreaterThanOrEqual(-1e-6);
+}
+
+/** Whether a parameter set has any card slot at all. */
+function hasSlots(layout: BifoldLayout): boolean {
+  const { upper, lower } = layout.halves;
+  return upper.pockets.length + lower.pockets.length > 0 || upper.outside !== null || lower.outside !== null;
 }
 
 /** Every slot takes a card without touching plastic, and the card has a floor under it. */
@@ -61,7 +73,9 @@ function expectCardsFit(solid: Manifold, layout: BifoldLayout, k: ManifoldToplev
   const resting = cardSolids(k, layout);
   const pushedDown = cardSolids(k, layout, -0.5);
   try {
-    expect(resting.length).toBe(layout.pockets.length * 2);
+    const { upper, lower } = layout.halves;
+    const slots = upper.pockets.length + lower.pockets.length + (upper.outside ? 1 : 0) + (lower.outside ? 1 : 0);
+    expect(resting.length).toBe(slots);
     resting.forEach((card, i) => expect(overlapVolume(solid, card), `card ${i} collides`).toBeLessThan(1e-6));
     pushedDown.forEach((card, i) => expect(overlapVolume(solid, card), `card ${i} has no floor`).toBeGreaterThan(1));
   } finally {
@@ -145,14 +159,14 @@ function longestReach(solid: Manifold, height: number): number {
 
 /** The widest thing a parameter set asks the printer to bridge. */
 function widestSpan(params: BifoldParams, layout: BifoldLayout): number {
-  const gaps = Math.max(params.billGap, layout.pockets.length > 0 ? params.cardGap : 0);
+  const gaps = Math.max(params.billGap, hasSlots(layout) ? params.cardGap : 0);
   return layout.id ? Math.max(gaps, params.idBridge) : gaps;
 }
 
 /** Whether the wallet is solid at a spot on the ID card's face, inside the front wall. */
 function solidOverId(solid: Manifold, layout: BifoldLayout, spots: [number, number][]): boolean[] {
   const id = layout.id!;
-  const wall = layout.pockets.at(-1)!.wall;
+  const wall = layout.halves[id.side].pockets.at(-1)!.wall;
   const place = placer(layout);
   const probes = spots.map(([cardX, cardZ]): [number, number, number] => {
     const [u, z] = id.toHalf(cardX, cardZ);
@@ -225,7 +239,7 @@ describe('printability', () => {
       // The only things printed over air are the roofs of the hollows under
       // raised slots and the seams rounding the top corners, and both span
       // nothing wider than the gap they sit in.
-      const widestGap = Math.max(params.billGap, layout.pockets.length > 0 ? params.cardGap : 0);
+      const widestGap = Math.max(params.billGap, hasSlots(layout) ? params.cardGap : 0);
       expect(worstBridge(solid, layout.height)).toBeLessThanOrEqual(widestGap / 2 + 0.15);
       // ...and nothing hangs farther from support than half the widest bridge allowed.
       expect(longestReach(solid, layout.height)).toBeLessThanOrEqual(widestSpan(params, layout) / 2 + 0.3);
@@ -513,6 +527,133 @@ describe('tear-off brace', () => {
       const summary = summarize(braced, layout);
       expect(box.max[0] - box.min[0]).toBeCloseTo(summary.printLength, 6);
       expect(box.max[1] - box.min[1]).toBeCloseTo(summary.printDepth, 6);
+    });
+  });
+});
+
+describe('slots that differ between the halves', () => {
+  const uneven: BifoldParams = { ...DEFAULT_PARAMS, slotsLeft: 2, slotsRight: 1 };
+  const fronts = [['push-up', FRONT_SLOT.push], ['side-opening', FRONT_SLOT.side]] as const;
+  const cases: [string, BifoldParams][] = [
+    ['two left, one right', uneven],
+    ['none left, three right', { ...DEFAULT_PARAMS, slotsLeft: 0, slotsRight: 3, cardStagger: 9, cardExposure: 10, height: 84, width: 106 }],
+    ...fronts.flatMap(([name, style]): [string, BifoldParams][] => [
+      [`${name} front on the left`, { ...DEFAULT_PARAMS, frontLeft: style }],
+      [`${name} front on the right, alone`, { ...uneven, frontRight: style }],
+      [`${name} fronts on both sides, braced`, { ...DEFAULT_PARAMS, frontLeft: style, frontRight: style, brace: 1 }],
+    ]),
+    ['push-up left, side-opening right', { ...DEFAULT_PARAMS, frontLeft: FRONT_SLOT.push, frontRight: FRONT_SLOT.side }],
+    ['outside slot on the left', { ...DEFAULT_PARAMS, outsideSlot: OUTSIDE_SLOT.left }],
+    ['outside slots on both sides, braced', { ...DEFAULT_PARAMS, outsideSlot: OUTSIDE_SLOT.both, brace: 1 }],
+    ['outside slot on a half with no slots inside', { ...DEFAULT_PARAMS, slotsRight: 0, outsideSlot: OUTSIDE_SLOT.right }],
+    ['side slot beside an ID window', { ...DEFAULT_PARAMS, idWindow: ID_WINDOW.full, idSide: 1, frontLeft: FRONT_SLOT.side }],
+  ];
+
+  it.each(cases)('%s: is sound, holds its cards and prints without support', async (_name, params) => {
+    expect(computeLayout(params).issues).toEqual([]);
+    await withWallet(params, (solid, layout, k) => {
+      expectSoundSolid(solid, layout);
+      expectCardsFit(solid, layout, k);
+      expect(worstBridge(solid, layout.height)).toBeLessThanOrEqual(Math.max(params.billGap, params.cardGap) / 2 + 0.15);
+      expect(longestReach(solid, layout.height)).toBeLessThanOrEqual(widestSpan(params, layout) / 2 + 0.3);
+    });
+  });
+
+  it('sizes the fold for the deeper half, so both inside faces stand clear of each other', async () => {
+    await withWallet({ ...uneven, printAngle: 0 }, (solid, layout) => {
+      const { upper, lower } = layout.halves;
+      expect(lower.r0).toBeCloseTo(DEFAULT_PARAMS.closeGap / 2, 9);
+      expect(upper.r0 - lower.r0).toBeCloseTo(DEFAULT_PARAMS.cardGap + DEFAULT_PARAMS.pocketWall, 9);
+      // Air between the inside faces, and the right half's face where its layout puts it.
+      const u = 50;
+      expect(solidAt(solid, layout, [[u, upper.r0 + 0.1, 30], [u, upper.r0 - 0.1, 30], [u, 0, 30]])).toEqual([true, false, false]);
+      expect(solid.windingNumber([[u, -(lower.r0 + 0.1), 30], [u, -(lower.r0 - 0.1), 30]]).map((w) => w !== 0)).toEqual([true, false]);
+    });
+  });
+
+  it('cuts a push hole through the front wall, closed at the top by a 45° point', async () => {
+    const params = { ...DEFAULT_PARAMS, frontRight: FRONT_SLOT.push };
+    await withWallet(params, (solid, layout, k) => {
+      const front = layout.halves.upper.pockets.at(-1)!;
+      const hole = front.hole!;
+      expect(hole).not.toBeNull();
+      const uc = (layout.cardSpan[0] + layout.cardSpan[1]) / 2;
+      const zs = hole.map(([, z]) => z);
+      const top = Math.max(...zs);
+      const bottom = Math.min(...zs);
+      const r = (front.wall[0] + front.wall[1]) / 2;
+      expect(solidAt(solid, layout, [[uc, r, (top + bottom) / 2], [uc, r, bottom - 1], [uc, r, top + 1]])).toEqual([false, true, true]);
+      // The wall covers the card but for the reveal, and the card comes out the top.
+      expect(front.floorZ + CARD.height - front.topZ).toBeCloseTo(params.pushReveal, 9);
+      const lifted = cardPlacements(layout).filter((c) => c.side === 'upper' && c.slot === front.index);
+      for (const card of lifted) {
+        const box = k.Manifold.cube(card.size, true);
+        const placed = box.rotate([0, 0, deg(card.angle)]).translate([card.center[0], card.center[1], card.center[2] + 20]);
+        expect(overlapVolume(solid, placed)).toBeLessThan(1e-6);
+        box.delete();
+        placed.delete();
+      }
+      // One more loop through the solid, for the hole.
+      expect(solid.genus()).toBe(1 - 2 + 1);
+    });
+  });
+
+  it('opens a side slot toward the fold and closes it on top', async () => {
+    const params = { ...DEFAULT_PARAMS, frontRight: FRONT_SLOT.side };
+    await withWallet(params, (solid, layout, k) => {
+      const front = layout.halves.upper.pockets.at(-1)!;
+      const slid = -(layout.cardSpan[0] - 0.5);
+      const placed = (shift: number, dz: number, slot: number) => {
+        const card = cardPlacements(layout, shift).find((c) => c.side === 'upper' && c.slot === slot)!;
+        const box = k.Manifold.cube(card.size, true);
+        const turned = box.rotate([0, 0, deg(card.angle)]);
+        const out = turned.translate([card.center[0], card.center[1], card.center[2] + dz]);
+        box.delete();
+        turned.delete();
+        return out;
+      };
+      const volume = (shift: number, dz: number, slot: number) => {
+        const card = placed(shift, dz, slot);
+        const v = overlapVolume(solid, card);
+        card.delete();
+        return v;
+      };
+      // Slides out sideways, all the way to the fold...
+      expect(volume(slid, 0, front.index)).toBeLessThan(1e-6);
+      // ...where a slot that opens at the top is closed by its seam...
+      expect(volume(slid, 0, 1)).toBeGreaterThan(1);
+      // ...and cannot come out the top.
+      expect(volume(0, 2, front.index)).toBeGreaterThan(0.01);
+      expect(volume(0, 20, 1)).toBeLessThan(1e-6);
+      // The wall starts past the card's end, leaving the reveal showing.
+      expect(front.wallStart - layout.cardSpan[0]).toBeCloseTo(params.sideReveal, 9);
+      // No new loop through the solid: the slot is open at one end only.
+      expect(solid.genus()).toBe(1 - 2);
+    });
+  });
+
+  it('adds an outside slot to the thickness of its half only', async () => {
+    const params = { ...DEFAULT_PARAMS, outsideSlot: OUTSIDE_SLOT.right, printAngle: 0 };
+    await withWallet(params, (solid, layout) => {
+      const { upper, lower } = layout.halves;
+      const box = solid.boundingBox();
+      expect(upper.rOut - lower.rOut).toBeCloseTo(params.cardGap + params.pocketWall, 9);
+      expect(box.max[1]).toBeCloseTo(upper.rOut, 6);
+      expect(box.min[1]).toBeCloseTo(-lower.rOut, 6);
+      expect(box.max[1] - box.min[1]).toBeCloseTo(summarize(params, layout).foldedThickness, 6);
+    });
+  });
+
+  it('keeps the brace off an outside slot', async () => {
+    const params = { ...DEFAULT_PARAMS, outsideSlot: OUTSIDE_SLOT.both, brace: 1 };
+    await withWallet(params, (solid, layout) => {
+      const out = layout.halves.upper.outside!;
+      const rs: number[] = [];
+      for (let r = layout.outer[1] + 0.2; r < out.wall[1]; r += 0.3) rs.push(r);
+      expect(solidAt(solid, layout, rs.map((r): [number, number, number] => [layout.length + 0.5, r, 30])).some(Boolean)).toBe(false);
+      // Measured to the outside slot's rounded corners, which the mesh draws as a polygon.
+      const box = solid.boundingBox();
+      expect(box.max[1] - box.min[1]).toBeCloseTo(summarize(params, layout).printDepth, 2);
     });
   });
 });

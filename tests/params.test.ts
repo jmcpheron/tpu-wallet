@@ -23,18 +23,28 @@ describe('normalizeParams', () => {
   });
 
   it('accepts numeric strings, clamps to range and rounds integers', () => {
-    const p = normalizeParams({ width: '110', height: 500, pocketsPerSide: 1.6, cardGap: -3 });
+    const p = normalizeParams({ width: '110', height: 500, slotsLeft: 1.6, cardGap: -3 });
     expect(p.width).toBe(110);
     expect(p.height).toBe(100);
-    expect(p.pocketsPerSide).toBe(2);
+    expect(p.slotsLeft).toBe(2);
     expect(p.cardGap).toBe(0.8);
   });
 
   it('round-trips through diffFromDefaults', () => {
-    const p = normalizeParams({ width: 112, pocketsPerSide: 3, printAngle: 0 });
-    expect(diffFromDefaults(p)).toEqual({ width: 112, pocketsPerSide: 3, printAngle: 0 });
+    const p = normalizeParams({ width: 112, slotsLeft: 3, printAngle: 0 });
+    expect(diffFromDefaults(p)).toEqual({ width: 112, slotsLeft: 3, printAngle: 0 });
     expect(normalizeParams(diffFromDefaults(p))).toEqual(p);
     expect(diffFromDefaults(DEFAULT_PARAMS)).toEqual({});
+  });
+
+  it('reads the one slot count of older links as the count on both sides', () => {
+    const old = normalizeParams({ pocketsPerSide: '1', width: '110' });
+    expect(old.slotsLeft).toBe(1);
+    expect(old.slotsRight).toBe(1);
+    expect(old.width).toBe(110);
+    expect('pocketsPerSide' in old).toBe(false);
+    // The new counts win where both are given.
+    expect(normalizeParams({ pocketsPerSide: 1, slotsRight: 3 }).slotsRight).toBe(3);
   });
 });
 

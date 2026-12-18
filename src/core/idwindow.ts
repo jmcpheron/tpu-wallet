@@ -89,8 +89,8 @@ export function computeIdWindow(
   if (!slot) {
     issues.push({
       level: 'warning',
-      message: 'The ID window needs a card slot to sit in. Add at least one slot per side.',
-      keys: ['idWindow', 'pocketsPerSide'],
+      message: `The ID window needs a card slot to sit in. Add a slot on the ${p.idSide === 0 ? 'left' : 'right'}.`,
+      keys: ['idWindow', p.idSide === 0 ? 'slotsLeft' : 'slotsRight'],
     });
     return { id: null, issues };
   }
