@@ -71,6 +71,20 @@ Closing the loop also changes how the layer is drawn. With the mouth open, the s
 
 To remove it, snip the web down the middle, fold each flap outward and trim it off flush with the shell.
 
+## Slots that differ
+
+The two halves need not match. Each has its own number of slots, and each front slot opens one of three ways.
+
+**Uneven counts.** The fold is shared, so its radius is still set as above, from the deeper of the two stacks. The other half's slots fill in from the liner inward, and its inside face simply sits further back: closed, there is a little more air on that side. The shell, liner and bill gap are identical on both halves, and so is everything about the fold.
+
+**Push-up.** The front wall rises to cover the card but for `pushReveal`, and has a thumb hole through it to push the card up and out. The hole is round at the bottom and comes to a 45° point at the top, so, like the ID window, nothing over it is printed over air.
+
+**Side.** The slot opens toward the fold. Its front wall starts `sideReveal` past the card's end, which leaves that much of the card showing to slide it out by, and the gap has a floor, a seam at the open edge, and a roof, but no seam at the fold end. The roof is the one part drawn in (r, z) rather than (u, z): a wedge that rises at 45° off the back of the front wall. That way it needs nothing behind it to bridge to, which matters because the wall behind a side slot is usually the shorter.
+
+Only the front slot can be anything but a top-loading one. A covered slot hides more of the card behind it than a fanned one, so the layout warns when that card would show less than 5 mm.
+
+**Outside.** A wall and a gap on the outside of the shell, covered like a push-up slot. It runs from the slot start to the open edge like the slots inside, so its fold end sits a few millimetres into the stretch of shell that bows when the wallet opens; raise **Floor gap at fold** if that stiffens the fold too much for your filament. It adds to the thickness of its own half only, and the brace still touches nothing but the shell.
+
 ## The ID window
 
 The front slot on one half can be turned into an ID holder. Its wall is taller than the other slot walls, so only a few millimetres of the card stand above it, and windows are cut through it.
@@ -145,6 +159,7 @@ Solids that share a face only merge cleanly if the face really is shared. Two th
 - With walls thicker than the fold: both are thin round the fold and whole again past the taper, the bill path is still clear, and the floor still reaches both walls where they are thin.
 - With the brace: each layer gains exactly one hole (the V has become a loop) up to the height the brace stops at, and half a millimetre out from the open edge there is plastic at the tab and nowhere else.
 - For each ID window: the frame overlaps the card's sides and bottom, the parts meant to show are open, and the parts meant to be hidden (the address, the name, the face between the eyes) are covered.
+- With slots that differ: each half's inside face is where its own stack puts it; a push hole is open with wall above and below; a card in a side slot slides out to the fold without touching plastic, where a top slot's card is stopped by its seam, and cannot be lifted out through the roof; an outside slot adds to its own half's thickness only.
 
 For a quick look at what a change did, `npm run inspect` writes cross-sections like the ones on this page.
 

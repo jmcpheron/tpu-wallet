@@ -162,9 +162,9 @@ export class Viewer {
       this.contents.remove(child);
     }
     if (layout) {
-      cardPlacements(layout).forEach((card, i) => {
+      cardPlacements(layout).forEach((card) => {
         const material = new THREE.MeshStandardMaterial({
-          color: CARD_TINTS[Math.floor(i / 2) % CARD_TINTS.length],
+          color: CARD_TINTS[card.slot % CARD_TINTS.length],
           roughness: 0.45,
           clippingPlanes: [this.cutPlane],
           clipShadows: true,
@@ -243,8 +243,8 @@ export class Viewer {
    */
   private idFaceMesh(layout: BifoldLayout, id: IdLayout): THREE.Mesh {
     const upper = id.side === 'upper';
-    // Cards come in pairs, upper half then lower, from the back slot forward.
-    const card = cardPlacements(layout)[(layout.pockets.length - 1) * 2 + (upper ? 0 : 1)]!;
+    const front = layout.halves[id.side].pockets.length;
+    const card = cardPlacements(layout).find((c) => c.side === id.side && c.slot === front)!;
     const a = card.angle;
     // Seen from inside the wallet, the card's left-to-right runs away from the
     // fold on the upper half and toward it on the lower.

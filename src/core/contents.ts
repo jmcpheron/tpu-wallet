@@ -5,7 +5,7 @@
  * and a real bill fit the compartments of any wallet the generator produces.
  */
 
-import { BILL, CARD, placer, type BifoldLayout } from './layout.ts';
+import { BILL, CARD, placer, type BifoldLayout, type Side } from './layout.ts';
 
 /** An upright box in the print pose: centred, then turned about the vertical axis. */
 export interface BoxPlacement {
@@ -16,17 +16,31 @@ export interface BoxPlacement {
   angle: number;
 }
 
-/** One card in every slot, resting on the slot floor and centred in the gap. */
-export function cardPlacements(layout: BifoldLayout): BoxPlacement[] {
+export interface CardPlacement extends BoxPlacement {
+  side: Side;
+  /** The slot's index on its half, 1 at the back; 0 for the outside slot. */
+  slot: number;
+}
+
+/**
+ * One card in every slot, resting on the slot floor and centred in the gap,
+ * the upper half's then the lower's, each from the back slot forward and then
+ * the outside slot. `shift` slides every card along its half, toward the open
+ * edge if positive.
+ */
+export function cardPlacements(layout: BifoldLayout, shift = 0): CardPlacement[] {
   const place = placer(layout);
-  const u = (layout.cardSpan[0] + layout.cardSpan[1]) / 2;
-  const out: BoxPlacement[] = [];
-  for (const pocket of layout.pockets) {
-    const [x, y] = place(u, (pocket.gap[0] + pocket.gap[1]) / 2);
-    const z = pocket.floorZ + CARD.height / 2;
-    const size: BoxPlacement['size'] = [CARD.length, CARD.thickness, CARD.height];
-    out.push({ center: [x, y, z], size, angle: layout.halfAngle });
-    out.push({ center: [x, -y, z], size, angle: -layout.halfAngle });
+  const u = (layout.cardSpan[0] + layout.cardSpan[1]) / 2 + shift;
+  const size: BoxPlacement['size'] = [CARD.length, CARD.thickness, CARD.height];
+  const out: CardPlacement[] = [];
+  for (const half of [layout.halves.upper, layout.halves.lower]) {
+    const sign = half.side === 'upper' ? 1 : -1;
+    const slots = half.pockets.map((pocket) => ({ slot: pocket.index, gap: pocket.gap, floorZ: pocket.floorZ }));
+    if (half.outside) slots.push({ slot: 0, gap: half.outside.gap, floorZ: half.outside.floorZ });
+    for (const { slot, gap, floorZ } of slots) {
+      const [x, y] = place(u, (gap[0] + gap[1]) / 2);
+      out.push({ center: [x, sign * y, floorZ + CARD.height / 2], size, angle: sign * layout.halfAngle, side: half.side, slot });
+    }
   }
   return out;
 }

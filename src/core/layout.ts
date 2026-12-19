@@ -14,8 +14,8 @@
  *   z  up, along the height of the wallet and the print
  */
 
-import { computeIdWindow, type IdLayout } from './idwindow.ts';
-import type { BifoldParams, ParamKey } from './params.ts';
+import { computeIdWindow, type IdLayout, type Pt } from './idwindow.ts';
+import { FRONT_SLOT, OUTSIDE_SLOT, type BifoldParams, type ParamKey } from './params.ts';
 
 /** ISO/IEC 7810 ID-1: credit cards, most ID cards. */
 export const CARD = { length: 85.6, height: 53.98, thickness: 0.76 } as const;
@@ -32,6 +32,16 @@ const FOLD_RAMP = 4;
 const FOLD_RAMP_MIN = 2;
 /** Air between the brace and the open edges it passes in front of. */
 const BRACE_GAP = 1.5;
+/** Room above a card in a slot that is closed on top. */
+const ROOF_CLEARANCE = 0.5;
+/** Wall left under a push hole, which is what keeps the card from falling through it. */
+const PUSH_RAIL = 3;
+/** Highest the point of a push hole reaches above the slot floor... */
+const PUSH_TOP = 30;
+/** ...and the least wall it leaves above that point. */
+const PUSH_HEAD = 4;
+/** Narrowest push hole worth cutting. */
+const PUSH_MIN = 6;
 
 export interface Issue {
   level: 'error' | 'warning';
@@ -39,9 +49,20 @@ export interface Issue {
   keys: ParamKey[];
 }
 
+/** One half of the wallet. Looking into the open wallet, the upper half is on the right. */
+export type Side = 'upper' | 'lower';
+
+/**
+ * How a slot opens. Every slot but the front one opens at the top and fans
+ * out. The front slot can instead cover its card and have a hole to push it
+ * up with (`push`), or open toward the fold (`side`).
+ */
+export type SlotStyle = 'top' | 'push' | 'side';
+
 export interface PocketLayout {
   /** 1 is the slot against the liner (tallest), N is the front slot. */
   index: number;
+  style: SlotStyle;
   /** r-range of the gap the card sits in. */
   gap: readonly [number, number];
   /** r-range of the wall in front of that gap. */
@@ -50,6 +71,38 @@ export interface PocketLayout {
   floorZ: number;
   /** z of the top of the wall in front of the card. */
   topZ: number;
+  /**
+   * u where the wall in front of the card starts. The slot's start for most
+   * slots; for one that opens to the side, far enough past the card's end to
+   * leave that much of it showing.
+   */
+  wallStart: number;
+  /** A side slot is closed on top. z where its roof starts, just above the card, rising at 45°. */
+  roofZ: number | null;
+  /** The thumb hole in the wall in front of a push-up slot, in (u, z). */
+  hole: Pt[] | null;
+}
+
+/** A slot on the outside of the shell, covered but for a push hole. */
+export interface OutsideLayout {
+  gap: readonly [number, number];
+  wall: readonly [number, number];
+  floorZ: number;
+  topZ: number;
+  hole: Pt[] | null;
+}
+
+export interface HalfLayout {
+  side: Side;
+  /** Innermost face of this half. */
+  r0: number;
+  /** Outermost face: the outside of the shell, or of the outside slot's wall. */
+  rOut: number;
+  pockets: PocketLayout[];
+  outside: OutsideLayout | null;
+  /** Rounding of the long vertical edges of the innermost and outermost faces. */
+  edgeRadiusInner: number;
+  edgeRadiusOuter: number;
 }
 
 /**
@@ -95,14 +148,15 @@ export interface BifoldLayout {
   /** Length of the straight part of each half, fold tangent to open edge. */
   length: number;
 
-  /** Innermost face of the half. */
+  /** Innermost face of either half: that of the half with more slots. */
   r0: number;
+  /** The two halves, which can differ in their slots. */
+  halves: { upper: HalfLayout; lower: HalfLayout };
   /** Liner, inside and outside face. */
   liner: readonly [number, number];
   /** Outer shell, inside and outside face. The outside face is the hinge's outer radius. */
   outer: readonly [number, number];
 
-  pockets: PocketLayout[];
   /** u where the slot walls start (fold side). */
   pocketStart: number;
   /** u-range of the opening a card occupies. */
@@ -127,8 +181,8 @@ export interface BifoldLayout {
   cornerRadius: number;
   pocketCornerRadius: number;
   chamfer: number;
+  /** Rounding of the shell's open edge. Each half's outermost face has its own, in `halves`. */
   edgeRadiusOuter: number;
-  edgeRadiusInner: number;
 }
 
 export interface BifoldSummary {
@@ -149,29 +203,18 @@ export interface BifoldSummary {
 
 export function computeLayout(p: BifoldParams): { layout: BifoldLayout; issues: Issue[] } {
   const issues: Issue[] = [];
-  const n = p.pocketsPerSide;
+  const counts: Record<Side, number> = { upper: p.slotsRight, lower: p.slotsLeft };
+  const n = Math.max(counts.upper, counts.lower);
+  const outsideOn: Record<Side, boolean> = {
+    upper: p.outsideSlot === OUTSIDE_SLOT.right || p.outsideSlot === OUTSIDE_SLOT.both,
+    lower: p.outsideSlot === OUTSIDE_SLOT.left || p.outsideSlot === OUTSIDE_SLOT.both,
+  };
+  const anySlot = n > 0 || p.outsideSlot !== OUTSIDE_SLOT.off;
 
-  // Stack up the layers from the liner inward, so that every shared face is
-  // the same floating point number wherever it is used.
+  // The fold is shared, so its radius is set by the deeper stack. The other
+  // half's slots fill in from the liner, and its inside face sits further back.
   const stack = n * (p.cardGap + p.pocketWall);
   const linerInner = Math.max(p.closeGap / 2 + stack, MIN_HINGE_RADIUS);
-  const pockets: PocketLayout[] = [];
-  let r = linerInner;
-  for (let i = 1; i <= n; i++) {
-    const gapOuter = r;
-    const gapInner = gapOuter - p.cardGap;
-    const wallInner = gapInner - p.pocketWall;
-    const floorZ = p.floor + (n - i) * p.cardStagger;
-    pockets.push({
-      index: i,
-      gap: [gapInner, gapOuter],
-      wall: [wallInner, gapInner],
-      floorZ,
-      topZ: floorZ + CARD.height - p.cardExposure,
-    });
-    r = wallInner;
-  }
-  const r0 = r;
 
   const linerOuter = linerInner + p.linerWall;
   const outerInner = linerOuter + p.billGap;
@@ -185,7 +228,7 @@ export function computeLayout(p: BifoldParams): { layout: BifoldLayout; issues: 
   const cardStart = cardEnd - (CARD.length + p.cardClearance);
   const pocketStart = cardStart - p.seam;
 
-  if (n > 0 && pocketStart < 1) {
+  if (anySlot && pocketStart < 1) {
     const need = outerOuter + 1 + 2 * p.seam + CARD.length + p.cardClearance;
     issues.push({
       level: 'error',
@@ -200,14 +243,120 @@ export function computeLayout(p: BifoldParams): { layout: BifoldLayout; issues: 
     issues.push({ level: 'error', message: 'Liner drop leaves almost no liner.', keys: ['linerDrop', 'height'] });
   }
 
-  const tallest = pockets[0];
-  if (tallest && tallest.topZ > linerHeight) {
-    issues.push({
-      level: 'error',
-      message: `The back card slot is ${round1(tallest.topZ - linerHeight)} mm taller than the liner. Add height, or reduce the stagger or liner drop.`,
-      keys: ['height', 'cardStagger', 'linerDrop', 'cardExposure'],
-    });
+  // An ID window takes the front slot of its side, which then opens at the top.
+  const idSide: Side | null = p.idWindow !== 0 ? (p.idSide === 0 ? 'lower' : 'upper') : null;
+  const frontStyle = (side: Side): SlotStyle => {
+    const value = side === 'upper' ? p.frontRight : p.frontLeft;
+    const style: SlotStyle = value === FRONT_SLOT.push ? 'push' : value === FRONT_SLOT.side ? 'side' : 'top';
+    if (style !== 'top' && side === idSide && counts[side] > 0) {
+      issues.push({
+        level: 'warning',
+        message: `The ID window takes the front slot on the ${sideName(side)}, so that slot opens at the top.`,
+        keys: [side === 'upper' ? 'frontRight' : 'frontLeft', 'idWindow', 'idSide'],
+      });
+      return 'top';
+    }
+    return style;
+  };
+
+  const cardMid = (cardStart + cardEnd) / 2;
+  const half = (side: Side): HalfLayout => {
+    const count = counts[side];
+    const front = frontStyle(side);
+    // Stack up the layers from the liner inward, so that every shared face is
+    // the same floating point number wherever it is used.
+    const pockets: PocketLayout[] = [];
+    let r = linerInner;
+    for (let i = 1; i <= count; i++) {
+      const gapOuter = r;
+      const gapInner = gapOuter - p.cardGap;
+      const wallInner = gapInner - p.pocketWall;
+      const floorZ = p.floor + (count - i) * p.cardStagger;
+      const style = i === count ? front : 'top';
+      const pocket: PocketLayout = {
+        index: i,
+        style,
+        gap: [gapInner, gapOuter],
+        wall: [wallInner, gapInner],
+        floorZ,
+        topZ: floorZ + CARD.height - p.cardExposure,
+        wallStart: pocketStart,
+        roofZ: null,
+        hole: null,
+      };
+      if (style === 'push') {
+        pocket.topZ = floorZ + CARD.height - p.pushReveal;
+        pocket.hole = pushHole(cardMid, floorZ, pocket.topZ, p.pushWidth);
+      } else if (style === 'side') {
+        pocket.roofZ = floorZ + CARD.height + ROOF_CLEARANCE;
+        // The roof rises at 45° across the gap, then is as thick as a floor.
+        pocket.topZ = pocket.roofZ + p.cardGap + p.floor;
+        pocket.wallStart = cardStart + p.sideReveal;
+      }
+      pockets.push(pocket);
+      r = wallInner;
+    }
+
+    let outside: OutsideLayout | null = null;
+    if (outsideOn[side]) {
+      const topZ = p.floor + CARD.height - p.pushReveal;
+      outside = {
+        gap: [outerOuter, outerOuter + p.cardGap],
+        wall: [outerOuter + p.cardGap, outerOuter + p.cardGap + p.pocketWall],
+        floorZ: p.floor,
+        topZ,
+        hole: pushHole(cardMid, p.floor, topZ, p.pushWidth),
+      };
+    }
+    return {
+      side,
+      r0: r,
+      rOut: outside ? outside.wall[1] : outerOuter,
+      pockets,
+      outside,
+      edgeRadiusInner: Math.min(p.edgeRadius, (count > 0 ? p.pocketWall : p.linerWall) + 0.5),
+      edgeRadiusOuter: Math.min(p.edgeRadius, (outside ? p.pocketWall : p.outerWall) + 0.5),
+    };
+  };
+  const halves = { upper: half('upper'), lower: half('lower') };
+  const r0 = Math.min(halves.upper.r0, halves.lower.r0);
+
+  for (const h of [halves.upper, halves.lower]) {
+    const where = counts.upper === counts.lower ? '' : ` on the ${sideName(h.side)}`;
+    const frontKey: ParamKey = h.side === 'upper' ? 'frontRight' : 'frontLeft';
+    for (const pocket of h.pockets) {
+      if (pocket.topZ <= linerHeight) continue;
+      const over = round1(pocket.topZ - linerHeight);
+      issues.push(
+        pocket.style === 'side'
+          ? {
+              level: 'error',
+              message: `The side-opening slot${where} is ${over} mm taller than the liner. Add height, or reduce the liner drop.`,
+              keys: ['height', 'linerDrop', frontKey],
+            }
+          : {
+              level: 'error',
+              message: `The back card slot${where} is ${over} mm taller than the liner. Add height, or reduce the stagger or liner drop.`,
+              keys: ['height', 'cardStagger', 'linerDrop', 'cardExposure'],
+            },
+      );
+      break;
+    }
+    // A covered front slot hides more of the card behind it than a fanned one does.
+    const front = h.pockets.at(-1);
+    const behind = h.pockets.at(-2);
+    if (front && behind && front.style !== 'top') {
+      const shows = behind.floorZ + CARD.height - front.topZ;
+      if (shows < 5) {
+        issues.push({
+          level: 'warning',
+          message: `The card behind the ${front.style === 'side' ? 'side-opening' : 'push-up'} slot on the ${sideName(h.side)} shows only ${round1(Math.max(0, shows))} mm above it. Raise the slot stagger.`,
+          keys: ['cardStagger', frontKey],
+        });
+      }
+    }
   }
+  const tallest = [halves.upper.pockets[0], halves.lower.pockets[0]].filter((x) => x !== undefined).sort((a, b) => b.floorZ - a.floorZ)[0];
   if (tallest && tallest.floorZ + CARD.height > height + 0.05) {
     issues.push({
       level: 'warning',
@@ -248,7 +397,7 @@ export function computeLayout(p: BifoldParams): { layout: BifoldLayout; issues: 
     if (depth > 0.2) notch = { width, depth };
   }
 
-  const front = pockets.at(-1);
+  const front = idSide ? halves[idSide].pockets.at(-1) : undefined;
   const idWindow = computeIdWindow(
     p,
     CARD,
@@ -265,7 +414,6 @@ export function computeLayout(p: BifoldParams): { layout: BifoldLayout; issues: 
   }
 
   const cornerRadius = Math.max(0, Math.min(p.cornerRadius, linerHeight / 3, length / 4));
-  const frontWall = n > 0 ? p.pocketWall : p.linerWall;
   const edgeRadiusOuter = Math.min(p.edgeRadius, p.outerWall + 0.5);
 
   // Round the fold neither wall is thicker than `foldWall`. Faces that do not
@@ -301,9 +449,9 @@ export function computeLayout(p: BifoldParams): { layout: BifoldLayout; issues: 
     linerHeight,
     length,
     r0,
+    halves,
     liner: [linerInner, linerOuter],
     outer: [outerInner, outerOuter],
-    pockets,
     pocketStart,
     cardSpan: [cardStart, cardEnd],
     floor: p.floor,
@@ -320,7 +468,6 @@ export function computeLayout(p: BifoldParams): { layout: BifoldLayout; issues: 
     chamfer: Math.min(p.bottomChamfer, length / 4),
     // Rounding much past the wall thickness would start eating the seam behind it.
     edgeRadiusOuter,
-    edgeRadiusInner: Math.min(p.edgeRadius, frontWall + 0.5),
   };
   return { layout, issues };
 }
@@ -357,22 +504,59 @@ export function summarize(p: BifoldParams, layout: BifoldLayout): BifoldSummary 
   const outerMid = (layout.fold.shellInner + layout.outer[1]) / 2;
   const cardEnd = layout.cardSpan[1];
   const place = placer(layout);
+  const { upper, lower } = layout.halves;
   const outerCorner = place(layout.length, layout.outer[1]);
   const innerCorner = place(layout.length, layout.r0);
   // The far corners of the brace, if there is one, are rounded to half its thickness.
   const braceCorner = layout.brace ? braceLine(layout, layout.brace)[1].map((v) => v + layout.brace!.wall / 2) : [0, 0];
+  // How far a half reaches from the centreline: the rounded corner of its outermost face, or the brace.
+  const reach = (h: HalfLayout) => {
+    const round = h.edgeRadiusOuter > 0.05 ? h.edgeRadiusOuter : 0;
+    return Math.max(place(layout.length - round, h.rOut - round)[1] + round, braceCorner[1]!);
+  };
+  const slots = upper.pockets.length + lower.pockets.length + (upper.outside ? 1 : 0) + (lower.outside ? 1 : 0);
   return {
     printLength: layout.outer[1] + Math.max(outerCorner[0], innerCorner[0], braceCorner[0]!),
-    printDepth: 2 * Math.max(outerCorner[1], braceCorner[1]!),
+    printDepth: reach(upper) + reach(lower),
     foldedWidth: p.width,
-    foldedThickness: 2 * layout.outer[1],
+    foldedThickness: upper.rOut + lower.rOut,
     height: layout.height,
     openLength: 2 * layout.length + sweep * linerMid,
     shellSlack: sweep * (outerMid - linerMid),
     billDepth: layout.linerHeight - layout.floor,
     billLength: 2 * cardEnd + Math.PI * (layout.liner[1] + p.billGap / 2),
-    cardCapacity: 2 * layout.pockets.length * Math.max(1, Math.floor(p.cardGap / (CARD.thickness + 0.1))),
+    cardCapacity: slots * Math.max(1, Math.floor(p.cardGap / (CARD.thickness + 0.1))),
   };
+}
+
+/**
+ * A thumb hole through the wall in front of a covered card, centred on u = uc:
+ * round at the bottom, straight up the sides, and closed at the top by two 45°
+ * slopes meeting in a point, so nothing over it is printed over air. Null if
+ * the wall is too short to take one.
+ */
+function pushHole(uc: number, floorZ: number, topZ: number, width: number): Pt[] | null {
+  const z0 = floorZ + PUSH_RAIL;
+  const apex = Math.min(floorZ + PUSH_TOP, topZ - PUSH_HEAD);
+  const w = Math.min(width, apex - z0);
+  if (w < PUSH_MIN) return null;
+  const radius = w / 2;
+  const centre = z0 + radius;
+  const shoulder = apex - radius;
+  const pts: Pt[] = [];
+  const steps = 12;
+  for (let i = 0; i <= steps; i++) {
+    const a = Math.PI + (Math.PI * i) / steps;
+    pts.push([uc + radius * Math.cos(a), centre + radius * Math.sin(a)]);
+  }
+  if (shoulder > centre + 1e-6) pts.push([uc + radius, shoulder]);
+  pts.push([uc, apex]);
+  if (shoulder > centre + 1e-6) pts.push([uc - radius, shoulder]);
+  return pts;
+}
+
+function sideName(side: Side): string {
+  return side === 'upper' ? 'right' : 'left';
 }
 
 function round1(v: number): number {

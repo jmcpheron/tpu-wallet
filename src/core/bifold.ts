@@ -16,6 +16,12 @@
  *
  * Walls are solid outlines. A gap is filled only where it has to be closed:
  * its floor and its side seams, which is the wall's outline minus the cavity.
+ * A slot that opens to the side is closed on top instead, by a roof that
+ * rises at 45° off the wall in front of it.
+ *
+ * The shell, liner and bill gap are the same on both halves; the slots, and an
+ * outside slot, need not be. Each half is built from its own layout, and the
+ * lower one is then mirrored into place.
  *
  * Everything on a half is modelled in its own straight (u, r, z) frame, where
  * shared faces are the same floating point numbers, and only then moved into
@@ -25,7 +31,7 @@
 
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
 import { Arena } from './arena.ts';
-import { braceLine, placer, type BifoldLayout, type BraceLayout, type PocketLayout } from './layout.ts';
+import { braceLine, placer, type BifoldLayout, type BraceLayout, type HalfLayout, type PocketLayout } from './layout.ts';
 
 type Pt = [number, number];
 
@@ -80,11 +86,8 @@ function build(kernel: ManifoldToplevel, lay: BifoldLayout, arena: Arena): Manif
 
   // --- One half, in its own straight frame ----------------------------------
 
-  // Everything the two halves have in common. With an ID window the front
-  // slot wall differs between them, so that wall is kept apart.
+  // Everything the two halves have in common.
   const parts: Manifold[] = [];
-  let plainFront: Manifold[] = [];
-  let idFront: Manifold[] = [];
 
   /**
    * A wall that is thin from the fold to `thinEnd` and tapers to full thickness
@@ -133,7 +136,7 @@ function build(kernel: ManifoldToplevel, lay: BifoldLayout, arena: Arena): Manif
   };
 
   /** What closes the gap behind a slot wall: its floor and its two side seams. */
-  const gapFiller = (outline: CrossSection, pocket: PocketLayout): Manifold => {
+  const gapFiller = (outline: CrossSection, pocket: Pick<PocketLayout, 'floorZ' | 'gap'>): Manifold => {
     let filler = t(outline.subtract(box(cardStart, pocket.floorZ, cardEnd, tall)));
     // A raised slot would otherwise sit on a solid block. Leave it hollow under
     // the slot floor instead; the roof is a bridge only as wide as the card gap.
@@ -144,45 +147,110 @@ function build(kernel: ManifoldToplevel, lay: BifoldLayout, arena: Arena): Manif
     return sheet(filler, pocket.gap[0] - OVERLAP, pocket.gap[1] + OVERLAP);
   };
 
-  lay.pockets.forEach((pocket, i) => {
-    const wall = slotWall(pocket.topZ);
-    const front = [sheet(wall, pocket.wall[0], pocket.wall[1]), gapFiller(wall, pocket)];
-    if (i < lay.pockets.length - 1 || !lay.id) {
-      parts.push(...front);
-      return;
+  const holeIn = (outline: CrossSection, hole: Pt[] | null): CrossSection =>
+    hole ? t(outline.subtract(shape(ccw(hole)))) : outline;
+
+  /**
+   * A solid drawn in (r, z) and run along the half from u0 to u1. The ends are
+   * written exactly, as `sheet` writes its faces.
+   */
+  const run = (outline: CrossSection, u0: number, u1: number): Manifold => {
+    const length = u1 - u0;
+    // Kernel (x, y, z) to (u, r, z) is a cyclic turn of the axes, so the solid keeps its orientation.
+    return t(t(outline.extrude(length)).warp((v) => {
+      const [r, z, along] = [v[0], v[1], v[2]];
+      v[0] = along < length / 2 ? u0 : u1;
+      v[1] = r;
+      v[2] = z;
+    }));
+  };
+
+  /** The walls and fillers of one slot on a half. */
+  const slot = (h: HalfLayout, pocket: PocketLayout, i: number): Manifold[] => {
+    const wallSheet = (outline: CrossSection) => sheet(outline, pocket.wall[0], pocket.wall[1]);
+
+    if (lay.id && lay.id.side === h.side && i === h.pockets.length - 1) {
+      // The ID's wall has its own height. Windows are cut from it, and then
+      // anything that stands inside a window (the head of a cowl) is put back.
+      let idWall = slotWall(lay.id.topZ, lay.id.notchDepth);
+      if (lay.id.cuts.length > 0) idWall = t(idWall.subtract(t(CS.union(lay.id.cuts.map((c) => shape(ccw(c)))))));
+      if (lay.id.adds.length > 0) idWall = t(idWall.add(t(CS.union(lay.id.adds.map((a) => shape(ccw(a)))))));
+      // Every window lies over the card, so the gap is closed as for any other
+      // slot, but only as high as both the walls it joins.
+      const behind = h.pockets[i - 1]?.topZ ?? HL;
+      return [wallSheet(idWall), gapFiller(slotWall(Math.min(lay.id.topZ, behind)), pocket)];
     }
-    plainFront = front;
 
-    // The ID's wall has its own height. Windows are cut from it, and then
-    // anything that stands inside a window (the head of a cowl) is put back.
-    let idWall = slotWall(lay.id.topZ, lay.id.notchDepth);
-    if (lay.id.cuts.length > 0) idWall = t(idWall.subtract(t(CS.union(lay.id.cuts.map((c) => shape(ccw(c)))))));
-    if (lay.id.adds.length > 0) idWall = t(idWall.add(t(CS.union(lay.id.adds.map((a) => shape(ccw(a)))))));
-    // Every window lies over the card, so the gap is closed as for any other
-    // slot, but only as high as both the walls it joins.
-    const behind = lay.pockets[i - 1]?.topZ ?? HL;
-    idFront = [sheet(idWall, pocket.wall[0], pocket.wall[1]), gapFiller(slotWall(Math.min(lay.id.topZ, behind)), pocket)];
-  });
+    if (pocket.style === 'push') {
+      const wall = slotWall(pocket.topZ, 0);
+      return [wallSheet(holeIn(wall, pocket.hole)), gapFiller(wall, pocket)];
+    }
 
-  // Round the long vertical edges at the open end. These cut in the (u, r)
-  // plane, which is already the kernel's xy.
-  const cutters: CrossSection[] = [];
-  if (lay.edgeRadiusOuter > 0.05) cutters.push(edgeCutter(L, lay.outer[1], 1, 1, lay.edgeRadiusOuter));
-  if (lay.edgeRadiusInner > 0.05) {
-    cutters.push(edgeCutter(L, lay.r0, 1, -1, lay.edgeRadiusInner));
-    if (lay.pockets.length > 0) cutters.push(edgeCutter(lay.pocketStart, lay.r0, -1, -1, lay.edgeRadiusInner));
-  }
-  const edgeCut =
-    cutters.length > 0 ? t(t(t(CS.union(cutters)).extrude(H + 2 * MARGIN)).translate([0, 0, -MARGIN])) : null;
+    if (pocket.style === 'side') {
+      // Open toward the fold: the wall starts past the card's end, and the gap
+      // has a floor, a seam at the open edge and a roof, and nothing else.
+      const rc = lay.pocketCornerRadius;
+      const wall = shape(silhouette(pocket.wallStart, L, pocket.topZ, rc, rc, lay.chamfer));
+      const roofZ = pocket.roofZ!;
+      const [gi, go] = pocket.gap;
+      const rise = go - gi;
+      const cavity = box(pocket.wallStart - MARGIN, pocket.floorZ, cardEnd, roofZ + rise);
+      const filler = sheet(t(wall.subtract(cavity)), gi - OVERLAP, go + OVERLAP);
+      // The roof rises at 45° off the wall in front, so it needs nothing
+      // behind it to bridge to, and the wall behind can be the shorter.
+      const wedge = shape(ccw([
+        [gi - OVERLAP, roofZ - OVERLAP],
+        [go + OVERLAP, roofZ + rise + OVERLAP],
+        [go + OVERLAP, roofZ + rise + 0.5],
+        [gi - OVERLAP, roofZ + rise + 0.5],
+      ]));
+      // Kept within the wall's outline, which is rounded at its top corners.
+      const roof = t(run(wedge, pocket.wallStart, cardEnd + OVERLAP).intersect(sheet(wall, gi - 2 * OVERLAP, go + 2 * OVERLAP)));
+      return [wallSheet(wall), filler, roof];
+    }
+
+    const wall = slotWall(pocket.topZ);
+    return [wallSheet(wall), gapFiller(wall, pocket)];
+  };
+
+  /** A slot on the outside of the shell, covered but for its push hole. */
+  const outsideSlot = (h: HalfLayout): Manifold[] => {
+    const out = h.outside!;
+    const rc = lay.pocketCornerRadius;
+    const wall = shape(silhouette(lay.pocketStart, L, out.topZ, rc, rc, lay.chamfer));
+    return [sheet(holeIn(wall, out.hole), out.wall[0], out.wall[1]), gapFiller(wall, out)];
+  };
+
+  /**
+   * Round the long vertical edges of the innermost and outermost faces. These
+   * cut in the (u, r) plane, which is already the kernel's xy.
+   */
+  const edgeCut = (h: HalfLayout): Manifold | null => {
+    const cutters: CrossSection[] = [];
+    if (h.edgeRadiusOuter > 0.05) {
+      cutters.push(edgeCutter(L, h.rOut, 1, 1, h.edgeRadiusOuter));
+      if (h.outside) cutters.push(edgeCutter(lay.pocketStart, h.rOut, -1, 1, h.edgeRadiusOuter));
+    }
+    const front = h.pockets.at(-1);
+    if (h.edgeRadiusInner > 0.05) {
+      cutters.push(edgeCutter(L, h.r0, 1, -1, h.edgeRadiusInner));
+      if (front) cutters.push(edgeCutter(front.wallStart, h.r0, -1, -1, h.edgeRadiusInner));
+    }
+    if (cutters.length === 0) return null;
+    return t(t(t(CS.union(cutters)).extrude(H + 2 * MARGIN)).translate([0, 0, -MARGIN]));
+  };
 
   // --- Into the print pose --------------------------------------------------
 
   const place = placer(lay);
 
   /** A finished half in the print pose, on the upper side of the fold. */
-  const posed = (front: Manifold[]): Manifold => {
-    let half = t(M.union([...parts, ...front]));
-    if (edgeCut) half = t(half.subtract(edgeCut));
+  const posed = (h: HalfLayout): Manifold => {
+    const own = h.pockets.flatMap((pocket, i) => slot(h, pocket, i));
+    if (h.outside) own.push(...outsideSlot(h));
+    let half = t(M.union([...parts, ...own]));
+    const cut = edgeCut(h);
+    if (cut) half = t(half.subtract(cut));
     return t(half.warp((v) => {
       // Points on the fold line must land exactly where the hinge arcs end.
       const u = Math.abs(v[0]) < 1e-9 ? 0 : v[0];
@@ -192,19 +260,9 @@ function build(kernel: ManifoldToplevel, lay: BifoldLayout, arena: Arena): Manif
     }));
   };
 
-  // Without an ID window the lower half is simply the mirror image of the upper.
-  let upper: Manifold;
-  let lower: Manifold;
-  if (lay.id && lay.id.side === 'upper') {
-    upper = posed(idFront);
-    lower = t(posed(plainFront).mirror([0, 1, 0]));
-  } else if (lay.id) {
-    upper = posed(plainFront);
-    lower = t(posed(idFront).mirror([0, 1, 0]));
-  } else {
-    upper = posed([]);
-    lower = t(upper.mirror([0, 1, 0]));
-  }
+  // When the halves are the same, the lower is simply the mirror image of the upper.
+  const upper = posed(lay.halves.upper);
+  const lower = t((sameHalves(lay) ? upper : posed(lay.halves.lower)).mirror([0, 1, 0]));
 
   const solids = [upper, lower];
   if (lay.halfAngle < Math.PI / 2 - 1e-6) {
@@ -246,6 +304,14 @@ function build(kernel: ManifoldToplevel, lay: BifoldLayout, arena: Arena): Manif
     const disc = t(t(CS.circle(radius, ROUND_SEGMENTS)).translate([cu, cr]));
     return t(square.subtract(disc));
   }
+}
+
+/** Whether the two halves are built alike, so one can be the mirror of the other. */
+function sameHalves(lay: BifoldLayout): boolean {
+  if (lay.id) return false;
+  const { upper, lower } = lay.halves;
+  const strip = (h: HalfLayout) => JSON.stringify({ ...h, side: undefined });
+  return strip(upper) === strip(lower);
 }
 
 /**

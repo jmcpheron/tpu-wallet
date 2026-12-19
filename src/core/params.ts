@@ -6,7 +6,7 @@
  * lengths are millimetres, angles are degrees.
  */
 
-import { defineSchema, type ParamDef as SchemaParamDef } from './schema.ts';
+import { defineSchema, type ParamDef as SchemaParamDef, type Schema } from './schema.ts';
 
 export interface BifoldParams {
   // Overall size (folded)
@@ -26,14 +26,21 @@ export interface BifoldParams {
   hingeFloorGap: number;
   floorTaper: number;
 
-  // Card pockets
-  pocketsPerSide: number;
+  // Card pockets. Left and right are as you look into the open wallet.
+  slotsLeft: number;
+  slotsRight: number;
+  frontLeft: number;
+  frontRight: number;
+  outsideSlot: number;
   cardGap: number;
   cardExposure: number;
   cardStagger: number;
   cardClearance: number;
   notchWidth: number;
   notchDepth: number;
+  sideReveal: number;
+  pushWidth: number;
+  pushReveal: number;
 
   // ID window: the front slot on one side, cut away to show an ID card
   idWindow: number;
@@ -73,6 +80,12 @@ export type ParamDef = SchemaParamDef<BifoldParams>;
 
 export const PARAM_GROUPS = ['Size', 'Cards', 'ID window', 'Cash', 'Fold', 'Walls', 'Edges', 'Printing'] as const;
 
+/** Values of `frontLeft` and `frontRight`: how the front slot on that side opens. */
+export const FRONT_SLOT = { top: 0, push: 1, side: 2 } as const;
+
+/** Values of `outsideSlot`. */
+export const OUTSIDE_SLOT = { off: 0, left: 1, right: 2, both: 3 } as const;
+
 /** Values of `idWindow`. */
 export const ID_WINDOW = { off: 0, full: 1, photoName: 2, photo: 3, mask: 4, cowl: 5 } as const;
 
@@ -82,6 +95,12 @@ const idMasked = (p: BifoldParams) => p.idWindow >= ID_WINDOW.mask;
 const idNamed = (p: BifoldParams) => p.idWindow === ID_WINDOW.photoName;
 const foldThinned = (p: BifoldParams) => p.foldWall < Math.max(p.outerWall, p.linerWall) - 1e-9;
 const braced = (p: BifoldParams) => p.brace !== 0;
+const anyFront = (p: BifoldParams, style: number) =>
+  (p.slotsLeft > 0 && p.frontLeft === style) || (p.slotsRight > 0 && p.frontRight === style);
+const pushed = (p: BifoldParams) => anyFront(p, FRONT_SLOT.push) || p.outsideSlot !== OUTSIDE_SLOT.off;
+const FRONT_OPTIONS = ['Top', 'Push-up', 'Side'] as const;
+const FRONT_HELP =
+  'How the front slot on this side opens. Top fans out with the others. Push-up covers the card and has a hole to push it up with your thumb. Side opens toward the fold, with the card sliding out sideways.';
 
 export const PARAM_DEFS: readonly ParamDef[] = [
   // --- Size -----------------------------------------------------------------
@@ -98,9 +117,31 @@ export const PARAM_DEFS: readonly ParamDef[] = [
 
   // --- Cards ----------------------------------------------------------------
   {
-    key: 'pocketsPerSide', label: 'Card slots per side', group: 'Cards', unit: '',
+    key: 'slotsLeft', label: 'Slots on the left', group: 'Cards', unit: '',
     min: 0, max: 3, step: 1, default: 2, integer: true,
-    help: 'Number of stacked card slots on each half. Every slot adds a wall and a gap to the thickness.',
+    help: 'Number of stacked card slots on the left half, as you look into the open wallet. Every slot adds a wall and a gap to the thickness; the fold is sized for the side with more.',
+  },
+  {
+    key: 'slotsRight', label: 'Slots on the right', group: 'Cards', unit: '',
+    min: 0, max: 3, step: 1, default: 2, integer: true,
+    help: 'Number of stacked card slots on the right half, as you look into the open wallet.',
+  },
+  {
+    key: 'frontLeft', label: 'Left front slot', group: 'Cards', unit: '',
+    min: 0, max: 2, step: 1, default: FRONT_SLOT.top, integer: true, options: FRONT_OPTIONS,
+    showIf: (p) => p.slotsLeft > 0,
+    help: FRONT_HELP,
+  },
+  {
+    key: 'frontRight', label: 'Right front slot', group: 'Cards', unit: '',
+    min: 0, max: 2, step: 1, default: FRONT_SLOT.top, integer: true, options: FRONT_OPTIONS,
+    showIf: (p) => p.slotsRight > 0,
+    help: FRONT_HELP,
+  },
+  {
+    key: 'outsideSlot', label: 'Outside slot', group: 'Cards', unit: '',
+    min: 0, max: 3, step: 1, default: OUTSIDE_SLOT.off, integer: true, options: ['Off', 'Left', 'Right', 'Both'],
+    help: 'A slot on the outside of the wallet, for a transit or tap card you can use without opening it. It covers the card, with a hole to push it up and out.',
   },
   {
     key: 'cardGap', label: 'Slot gap', group: 'Cards', unit: 'mm',
@@ -126,6 +167,21 @@ export const PARAM_DEFS: readonly ParamDef[] = [
     key: 'notchDepth', label: 'Thumb notch depth', group: 'Cards', unit: 'mm',
     min: 0, max: 14, step: 0.5, default: 6,
     help: 'Depth of the thumb scoop. 0 disables it.',
+  },
+  {
+    key: 'sideReveal', label: 'Side reveal', group: 'Cards', unit: 'mm',
+    min: 4, max: 25, step: 0.5, default: 12, showIf: (p) => anyFront(p, FRONT_SLOT.side),
+    help: 'How much of the card in a side-opening slot shows toward the fold, for your thumb to slide it out.',
+  },
+  {
+    key: 'pushWidth', label: 'Push hole width', group: 'Cards', unit: 'mm',
+    min: 10, max: 30, step: 0.5, default: 18, showIf: pushed,
+    help: 'Width of the thumb hole in a push-up or outside slot. Its top comes to a 45° point, so it prints without support.',
+  },
+  {
+    key: 'pushReveal', label: 'Push-up reveal', group: 'Cards', unit: 'mm',
+    min: 0, max: 15, step: 0.5, default: 3, showIf: pushed,
+    help: 'How much of the card sticks out above a push-up or outside slot. 0 hides it completely.',
   },
   {
     key: 'cardClearance', label: 'Card side clearance', group: 'Cards', unit: 'mm',
@@ -315,7 +371,23 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   },
 ];
 
-export const BIFOLD_SCHEMA = defineSchema<BifoldParams>(PARAM_DEFS, PARAM_GROUPS);
+const baseSchema = defineSchema<BifoldParams>(PARAM_DEFS, PARAM_GROUPS);
+
+/**
+ * Links made before the halves could differ had one slot count for both. It
+ * still sets both, unless the new counts are given too.
+ */
+function upgrade(input: object): object {
+  const source = input as Record<string, unknown>;
+  if (!('pocketsPerSide' in source)) return input;
+  const { pocketsPerSide, ...rest } = source;
+  return { slotsLeft: pocketsPerSide, slotsRight: pocketsPerSide, ...rest };
+}
+
+export const BIFOLD_SCHEMA: Schema<BifoldParams> = {
+  ...baseSchema,
+  normalize: (input = {}) => baseSchema.normalize(upgrade(input)),
+};
 
 export const DEFAULT_PARAMS: BifoldParams = BIFOLD_SCHEMA.defaults;
 
